@@ -324,8 +324,9 @@ test('raw zoom, reset then zoom, and full-range SVG share one explicit export po
       (await (await finishExport(page, '图片导出', '下载图片')).path())!,
       'utf8',
     )
-    expect(svg).toContain('Intensity')
+    expect(svg).toContain('Relative Abundance (%)')
     expect(svg).toContain('RT (min)')
+    expect(svg).toContain('NL: 2.00E1')
     expect(svg).not.toContain('总离子流')
     return page.evaluate(
       (content) =>
@@ -351,6 +352,7 @@ test('raw zoom, reset then zoom, and full-range SVG share one explicit export po
     graph.emit('plotly_relayout', { 'xaxis.range[0]': 11, 'xaxis.range[1]': 15 })
   })
   const again = await svgTicks()
+  expect(again).toHaveLength(6)
   expect(Math.min(...again)).toBeGreaterThanOrEqual(10.8)
   expect(Math.max(...again)).toBeLessThanOrEqual(15.2)
   await openImageExport(page, plot.getByRole('button', { name: '图片导出', exact: true }))
@@ -381,13 +383,25 @@ test('legacy automatic labels become English while input legend and custom title
     body.figure.layout.yaxis.title.text = '强度'
     body.figure.layout.xaxis.title.text = 'RT（秒）'
     body.figure.data[0].name = '用户输入图例'
+    body.figure.data.push({
+      type: 'scatter',
+      mode: 'lines',
+      name: 'Second signal',
+      x: [0, 12, 30],
+      y: [0, 10, 0],
+    })
     await route.fulfill({ response, json: body })
   })
   await navigate(page, '/raw')
   await page.getByRole('button', { name: '打开原始文件', exact: true }).click()
   const plot = page.locator('.plot-shell').first()
   await expect(plot.locator('.gtitle')).toHaveText('Total ion chromatogram (TIC)')
-  await expect(plot.locator('.legendtext')).toHaveText('用户输入图例')
+  await expect(plot.locator('.legendtext').first()).toHaveText('用户输入图例')
+  const secondSignal = plot.locator('.traces').filter({ hasText: 'Second signal' })
+  const secondPeak = plot.locator('.annotation-text').filter({ hasText: /^0\.20$/ })
+  await expect(secondPeak).toBeVisible()
+  await secondSignal.locator('.legendtoggle').click()
+  await expect(secondPeak).toHaveCount(0)
   const dialog = await openImageExport(
     page,
     plot.getByRole('button', { name: '图片导出', exact: true }),
@@ -402,8 +416,18 @@ test('legacy automatic labels become English while input legend and custom title
       title: doc.querySelector('.gtitle')?.textContent,
       axis: doc.querySelector('.ytitle')?.textContent,
       legend: doc.querySelector('.legendtext')?.textContent,
+      hiddenPeak: [...doc.querySelectorAll('.annotation-text')].some(
+        (annotation) => annotation.textContent === '0.20',
+      ),
     }
   }, svg)
-  expect(text).toEqual({ title: '强度', axis: 'Intensity', legend: '用户输入图例' })
+  expect(text).toEqual({
+    title: '强度',
+    axis: 'Relative Abundance (%)',
+    legend: '用户输入图例',
+    hiddenPeak: false,
+  })
+  await secondSignal.locator('.legendtoggle').click()
+  await expect(secondPeak).toBeVisible()
   await noError(page)
 })

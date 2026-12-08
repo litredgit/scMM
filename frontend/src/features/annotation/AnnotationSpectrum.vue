@@ -271,11 +271,11 @@ const coverage = (peak: Peak) => {
   return label.candidate_count ? `${label.candidate_count} 个候选` : '已查未命中'
 }
 const colors = {
-  selected: '#c0392b',
-  isotope: '#2166ac',
+  selected: '#c00000',
+  isotope: '#0055aa',
   adduct: '#b86814',
-  group_member: '#247884',
-  unrelated: '#39484d',
+  group_member: '#1f7a7a',
+  unrelated: '#000000',
 }
 const roleNames = {
   selected: 'Selected peak',
@@ -370,8 +370,8 @@ const figure = computed<Figure | undefined>(() => {
       }),
       text: items.map(visibleText),
       marker: {
-        color: colors[role],
-        size: role === 'selected' ? 9 : 6,
+        color: !data.intensity_missing && role === 'unrelated' ? 'rgba(0, 0, 0, 0)' : colors[role],
+        size: role === 'selected' ? 7 : role === 'unrelated' ? 6 : 5,
         symbol: data.intensity_missing ? 'line-ns-open' : 'circle',
       },
       hovertemplate:

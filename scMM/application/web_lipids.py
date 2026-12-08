@@ -536,13 +536,54 @@ class LipidWorkflow:
             counts = pd.Series([r["feature_id"] for r in all_rows]).value_counts().to_dict()
             from scMM.util.lipid_names import record_species
 
-            grouped = {}
-            for row in candidates:
-                label = record_species(row)
-                key = (row["feature_id"], label, row["formula"], row["adduct"])
-                grouped.setdefault(key, []).append(row)
-            groups = list(grouped.items())
-            chosen = groups[values["offset"] : values["offset"] + values["limit"]]
+            def _group_candidates(source_rows):
+                buckets = {}
+                for row in source_rows:
+                    species_name = record_species(row)
+                    enriched = {**row, "species": species_name}
+                    key = (row["feature_id"], species_name, row["formula"], row["adduct"])
+                    buckets.setdefault(key, []).append(enriched)
+                result = []
+                for key, group_rows in buckets.items():
+                    rep = group_rows[0]
+                    statuses = {r.get("ms2_status", "not_supplied") for r in group_rows}
+                    ms2_summary = next(iter(statuses)) if len(statuses) == 1 else "mixed"
+                    result.append(
+                        {
+                            "group_key": f"{key[0]}|{key[1]}|{key[2]}|{key[3]}",
+                            "label": key[1],
+                            "feature_id": key[0],
+                            "formula": key[2],
+                            "adduct": key[3],
+                            "query_mz": rep.get("query_mz"),
+                            "theoretical_mz": rep.get("theoretical_mz"),
+                            "ppm_error": rep.get("ppm_error"),
+                            "abs_ppm_error": rep.get("abs_ppm_error"),
+                            "ppm_band": rep.get("ppm_band"),
+                            "CATEGORY": rep.get("CATEGORY", ""),
+                            "MAIN_CLASS": rep.get("MAIN_CLASS", ""),
+                            "SUB_CLASS": rep.get("SUB_CLASS", ""),
+                            "database_filename": rep.get("database_filename", ""),
+                            "ms2_status": ms2_summary,
+                            "top_ranked": any(r.get("top_ranked") for r in group_rows),
+                            "scored": any(r.get("scored") for r in group_rows),
+                            "class_score": rep.get("class_score"),
+                            "adduct_score": rep.get("adduct_score"),
+                            "rule_score": rep.get("rule_score"),
+                            "score_evidence": rep.get("score_evidence"),
+                            "network_level": rep.get("network_level", 0),
+                            "network_inconsistent": rep.get("network_inconsistent", False),
+                            "network_samples": rep.get("network_samples", []),
+                            "network_relations": rep.get("network_relations", []),
+                            "candidate_ids": [r["candidate_id"] for r in group_rows],
+                            "member_count": len(group_rows),
+                            "rows": group_rows,
+                        }
+                    )
+                return result
+
+            all_groups = _group_candidates(candidates)
+            candidate_groups = all_groups[values["offset"] : values["offset"] + values["limit"]]
             # Row table remains uncollapsed for downstream exports and compatibility.
             table = table_view(
                 pd.DataFrame(candidates[values["offset"] : values["offset"] + values["limit"]]),
@@ -556,37 +597,40 @@ class LipidWorkflow:
                     sorting.get("candidate_sort", "recommended"),
                     sorting.get("candidate_descending", False),
                 )
+            review_groups_all = _group_candidates(for_review)
+            feature_candidate_groups = review_groups_all[
+                values["offset"] : values["offset"] + values["limit"]
+            ]
             review_rows = for_review[values["offset"] : values["offset"] + values["limit"]]
             review_table = table_view(
                 pd.DataFrame([{**row, "species": record_species(row)} for row in review_rows]),
                 limit=values["limit"],
             )
             review_table["total"] = len(for_review)
-            candidate_groups = [
-                {
-                    "label": key[1],
-                    "feature_id": key[0],
-                    "formula": key[2],
-                    "adduct": key[3],
-                    "rows": rows,
-                }
-                for key, rows in chosen
-            ]
-            isotope_table = table_view(
-                pd.DataFrame(
-                    relation_labels(
-                        project,
-                        relations[
-                            values["relation_offset"] : values["relation_offset"] + values["limit"]
-                        ],
+            by_candidate_id = {r["candidate_id"]: r for r in version["candidates"]}
+            isotope_slice = relation_labels(
+                project,
+                relations[values["relation_offset"] : values["relation_offset"] + values["limit"]],
+            )
+            for rel in isotope_slice:
+                parent_row = by_candidate_id.get(rel.get("parent_candidate_id"))
+                rel["species"] = (
+                    record_species(parent_row)
+                    if parent_row is not None
+                    else record_species(
+                        {"COMMON_NAME": rel.get("name", ""), "FORMULA": rel.get("formula", "")}
                     )
-                ),
+                )
+            isotope_table = table_view(
+                pd.DataFrame(isotope_slice),
                 limit=values["limit"],
             )
             isotope_table["total"] = len(relations)
             return {
                 "candidate_groups": candidate_groups,
-                "candidate_group_total": len(groups),
+                "candidate_group_total": len(all_groups),
+                "feature_candidate_groups": feature_candidate_groups,
+                "feature_candidate_group_total": len(review_groups_all),
                 "version": version["id"],
                 "parameters": version["parameters"],
                 "rules": version["rules"],

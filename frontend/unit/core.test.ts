@@ -2,7 +2,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { csvOffsets, csvRecords } from '../src/api/csvPreview'
 import { operationDetails, operationValue } from '../src/api/operation'
 import { serialPolling } from '../src/api/polling'
-import { isMassSpectrum, spectrumPresentation } from '../src/components/spectrumPresentation'
+import {
+  isChromatogram,
+  isMassSpectrum,
+  spectrumPresentation,
+} from '../src/components/spectrumPresentation'
 import { guideForPage } from '../src/features/documentation/documentation'
 import { BEFORE_MAINTENANCE } from '../src/api/maintenance'
 import { useReadScope } from '../src/api/readScope'
@@ -98,7 +102,195 @@ describe('workbench contracts', () => {
       },
       900,
     )
-    expect(shown.layout.meta).toMatchObject({ export_tables: { peaks: 'mz,intensity\n1,2' } })
+    expect(shown.layout.meta).toMatchObject({
+      export_tables: { peaks: 'mz,intensity\n1,2' },
+      spectrum_style: 'xcalibur_qual_browser',
+    })
+  })
+
+  it('applies Xcalibur Qual Browser styling with NL, minor ticks and fragment/parent m/z axes', () => {
+    const mirror: Figure = {
+      layout: {
+        xaxis: { title: { text: 'Fragment m/z' } },
+        yaxis: { title: { text: 'Relative Abundance (%)' } },
+      },
+      data: [{ x: [184.0733, 184.0733], y: [0, 100], mode: 'lines', type: 'scatter' }],
+    }
+    expect(isMassSpectrum(mirror)).toBe(true)
+    const styled = spectrumPresentation(
+      {
+        layout: { xaxis: { title: { text: 'Parent m/z' } } },
+        data: [{ x: [760.5851, 761.5884], y: [5.4e5, 2.2e5], mode: 'lines', type: 'scatter' }],
+      },
+      { relative: true, labels: true, decimals: 4, threshold: 1, interaction: 'zoom' },
+      900,
+    )
+    expect((styled.layout.xaxis as { linecolor?: string }).linecolor).toBe('#000000')
+    expect((styled.layout.yaxis as { title?: { text?: string } }).title?.text).toBe(
+      'Relative Abundance (%)',
+    )
+    expect(
+      (styled.layout.annotations as { text?: string }[]).some((a) => a.text === 'NL: 5.40E5'),
+    ).toBe(true)
+  })
+
+  it('keeps the normalization scale and raw NL through spectrum zoom', () => {
+    const settings = {
+      relative: true,
+      labels: false,
+      decimals: 4,
+      threshold: 1,
+      interaction: 'zoom',
+    } as const
+    const viewport = { 'xaxis.range': [199, 201] }
+    const shown = spectrumPresentation(
+      {
+        layout: { xaxis: { title: 'm/z' } },
+        data: [{ x: [100, 200], y: [100000, 50000], mode: 'lines' }],
+      },
+      settings,
+      900,
+      460,
+      'right',
+      viewport,
+    )
+    expect(shown.data[0]).toMatchObject({ y: [100, 50] })
+    expect(shown.layout.annotations).toContainEqual(expect.objectContaining({ text: 'NL: 1.00E5' }))
+
+    const mirror = spectrumPresentation(
+      {
+        layout: {
+          xaxis: { title: 'Fragment m/z' },
+          meta: { relative_intensity_allowed: false, nl_value: 100000 },
+        },
+        data: [
+          { x: [100, 100, null, 200, 200, null], y: [0, 100, null, 0, 50, null], mode: 'lines' },
+        ],
+      },
+      { ...settings, labels: true },
+      900,
+      460,
+      'right',
+      viewport,
+    )
+    expect(mirror.data[0]).toMatchObject({ y: [0, 100, null, 0, 50, null] })
+    expect(mirror.layout.annotations).toContainEqual(
+      expect.objectContaining({ text: 'NL: 1.00E5' }),
+    )
+    expect(mirror.layout.annotations).toContainEqual(expect.objectContaining({ text: '200.0000' }))
+  })
+
+  it('filters chromatogram peak RT labels against the zoomed y-axis range', () => {
+    const chrom: Figure = {
+      layout: {
+        xaxis: { title: { text: 'RT (s)' } },
+        yaxis: { title: { text: 'Intensity' } },
+      },
+      data: [
+        {
+          x: [0, 30, 60, 90, 120, 150, 180],
+          y: [1, 100, 2, 10, 40, 10, 1],
+          mode: 'lines',
+          type: 'scattergl',
+        },
+      ],
+    }
+    const zoomed = spectrumPresentation(
+      chrom,
+      { relative: true, labels: true, decimals: 4, threshold: 1, interaction: 'zoom' },
+      900,
+      460,
+      'right',
+      { 'yaxis.range': [0, 50] },
+    )
+    const texts = (zoomed.layout.annotations as { text?: string }[]).map((a) => a.text)
+    expect(texts).toContain('NL: 1.00E2')
+    expect(texts).toContain('2.00')
+    expect(texts).not.toContain('0.50')
+  })
+
+  it('uses the same raw base peak for NL and relative abundance after downsampling', () => {
+    const shown = spectrumPresentation(
+      {
+        layout: { xaxis: { title: 'm/z' }, meta: { nl_value: 100 } },
+        data: [
+          { x: [100, 101, 102], y: [0, 10, 0], mode: 'lines' },
+          { x: [100, 101, 102], y: [-1, -1, -1], mode: 'lines' },
+        ],
+      },
+      { relative: true, labels: false, decimals: 4, threshold: 1, interaction: 'zoom' },
+      900,
+    )
+    expect(shown.data[0]).toMatchObject({ y: [0, 10, 0] })
+    expect(shown.layout.annotations).toContainEqual(expect.objectContaining({ text: 'NL: 1.00E2' }))
+  })
+
+  it('labels only visible peaks using each MS1 subplot’s axes', () => {
+    const shown = spectrumPresentation(
+      {
+        layout: {
+          xaxis: { title: 'Parent m/z' },
+          xaxis2: { title: 'Overlap m/z' },
+          yaxis2: { matches: 'y' },
+          meta: { relative_intensity_allowed: false },
+        },
+        data: [
+          { x: [100, 101, 102], y: [0, 80, 0], mode: 'lines' },
+          {
+            x: [105, 106, 107, 108, 109],
+            y: [0, 70, 0, 60, 0],
+            mode: 'lines',
+            xaxis: 'x2',
+            yaxis: 'y2',
+          },
+        ],
+      },
+      { relative: true, labels: true, decimals: 4, threshold: 1, interaction: 'zoom' },
+      900,
+      460,
+      'right',
+      { 'xaxis2.range': [107.5, 108.5] },
+    )
+    const labels = (
+      shown.layout.annotations as { text: string; xref: string; yref: string }[]
+    ).filter((label) => !label.text.startsWith('NL:'))
+    expect(labels).toMatchObject([
+      { text: '101.0000', xref: 'x', yref: 'y' },
+      { text: '108.0000', xref: 'x2', yref: 'y2' },
+    ])
+  })
+
+  it('applies Xcalibur Qual Browser styling to chromatograms with RT (min), NL and peak RT labels', () => {
+    const chrom: Figure = {
+      layout: {
+        xaxis: { title: { text: 'RT (s)' } },
+        yaxis: { title: { text: 'Intensity' } },
+      },
+      data: [
+        {
+          x: [0, 30, 60, 90, 120],
+          y: [10, 50, 2.5e6, 80, 15],
+          mode: 'lines',
+          type: 'scattergl',
+        },
+      ],
+    }
+    expect(isChromatogram(chrom)).toBe(true)
+    const styled = spectrumPresentation(
+      chrom,
+      { relative: true, labels: true, decimals: 4, threshold: 1, interaction: 'zoom' },
+      900,
+    )
+    expect(
+      (styled.layout.xaxis as { title?: { text?: string }; linecolor?: string }).title?.text,
+    ).toBe('RT (min)')
+    expect((styled.layout.xaxis as { linecolor?: string }).linecolor).toBe('#000000')
+    expect((styled.layout.yaxis as { title?: { text?: string } }).title?.text).toBe(
+      'Relative Abundance (%)',
+    )
+    const texts = (styled.layout.annotations as { text?: string }[]).map((a) => a.text)
+    expect(texts).toContain('NL: 2.50E6')
+    expect(texts).toContain('1.00')
   })
 })
 

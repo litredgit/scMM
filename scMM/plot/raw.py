@@ -76,6 +76,8 @@ def cell_detection_figure(result):
         xaxis_title="RT (s)",
         yaxis_title="Intensity",
         meta={
+            "scmm_chromatogram": True,
+            "relative_intensity_allowed": False,
             "reference_mz": list(result.reference_mz),
             "window_ranges": result.window_ranges,
             "export_tables": {"traces": frame.to_csv(index=False)},
@@ -106,9 +108,14 @@ def _peak_preserving_downsample(
     frame: pd.DataFrame,
     max_points: int,
     intensity_column: str,
+    *,
+    absolute: bool = False,
 ) -> pd.DataFrame:
     if len(frame) <= max_points:
         return frame
     groups = np.arange(len(frame)) * max_points // len(frame)
-    positions = frame.groupby(groups, sort=True)[intensity_column].idxmax()
+    intensity = frame[intensity_column]
+    if absolute:
+        intensity = intensity.abs()
+    positions = intensity.groupby(groups, sort=True).idxmax()
     return frame.loc[positions].sort_index()

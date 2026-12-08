@@ -162,6 +162,8 @@ def diagnostic_figure(result, scan_index, times, channels, *, provenance):
         height=900,
         title="Independent raw signal diagnostics",
         meta={
+            "scmm_chromatogram": True,
+            "relative_intensity_allowed": False,
             "parameters": result["parameters"],
             "provenance": provenance,
             "sample_id": provenance.get("sample_id"),

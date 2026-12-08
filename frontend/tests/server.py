@@ -158,6 +158,7 @@ def main():
         write_annotation_acquisition(raw / "annotation-profile.mzML")
         (database / "zz-profile.sdf").write_text(
             sdf_record("LMGP01010021", "C42H80NO8P", "PC 34:2", "PC 34:2")
+            + sdf_record("LMGP01010023", "C42H80NO8P", "PC 16:0/18:2", "PC 34:2")
             + sdf_record("LMGP01010022", "C42H82NO8P", "PC 34:1", "PC 34:1")
         )
         os.environ["SCMM_LIPID_DATABASE_DIR"] = str(database)

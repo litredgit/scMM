@@ -9,9 +9,9 @@ const figure = computed<Figure | undefined>(() => {
   const profile = props.result.profile
   if (!profile) return
   const series = [
-    ['observed', 'Observed', '#263b45'],
+    ['observed', 'Observed', '#000000'],
     ['parent_only', 'Parent only', '#b86814'],
-    ['mixed', 'Two-ion fit', '#147b79'],
+    ['mixed', 'Two-ion fit', '#0072b2'],
     ['residual', 'Residual', '#697b92'],
   ] as const
   const data = (['parent', 'overlap'] as const).flatMap((region, panel) => {
@@ -40,6 +40,7 @@ const figure = computed<Figure | undefined>(() => {
       xaxis2: { title: { text: 'Overlap m/z' } },
       yaxis: { title: { text: 'Intensity' } },
       yaxis2: { matches: 'y' },
+      meta: { scmm_spectrum: true, relative_intensity_allowed: false },
     },
   }
 })

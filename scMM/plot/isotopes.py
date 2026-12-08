@@ -40,7 +40,7 @@ def isotope_spectrum(data, version, relation_id):
             y=y,
             mode="lines",
             name="Mean feature spectrum of valid cells",
-            line={"color": "#333333"},
+            line={"color": "#000000", "width": 1},
         )
     )
     predicted = float(relation["predicted_mz"])
@@ -91,6 +91,7 @@ def isotope_spectrum(data, version, relation_id):
         xaxis_title="m/z",
         yaxis={"title": "Mean intensity", "tickformat": ".1e"},
         meta={
+            "scmm_spectrum": True,
             "source": "matrix_feature_stems_not_raw_profile",
             "layer": layer,
             "valid_cells": data.obs_names[valid].tolist(),

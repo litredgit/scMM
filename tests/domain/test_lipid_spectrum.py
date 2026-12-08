@@ -41,6 +41,7 @@ def test_profile_overlap_recovers_competing_component_and_reports_final_residual
 
 def test_species_normalization_retains_chemically_distinct_annotations():
     from scMM.util.lipid_names import record_species, species_label
+    from scMM.util.lipid_spectrum import spectrum_overlay
 
     assert species_label("Cer(t18:0/24:1)") == "Cer(42:1;O3)"
     assert species_label("Cer(d18:0/24:1)") == "Cer(42:1;O2)"
@@ -50,6 +51,76 @@ def test_species_normalization_retains_chemically_distinct_annotations():
     assert (
         record_species({"COMMON_NAME": "PC 34:1", "FORMULA": "C42H74D7NO8P"}) == "PC(34:1)[M[2]H7]"
     )
+    assert (
+        record_species(
+            {
+                "ABBREVIATION": "WE 38:1",
+                "COMMON_NAME": "WE 20:0/18:1(6Z)",
+                "FORMULA": "C38H74O2",
+            }
+        )
+        == "WE 38:1"
+    )
+    assert (
+        record_species(
+            {
+                "ABBREVIATION": "FAHFA 32:1;O",
+                "COMMON_NAME": "FAHFA 16:1(9Z)/12O(FA 16:0)",
+                "FORMULA": "C32H60O4",
+            }
+        )
+        == "FAHFA 32:1;O"
+    )
+    overlay = spectrum_overlay(
+        {
+            "id": "v-species",
+            "input_identity": "id",
+            "database": {"ms2_status": "not_supplied"},
+            "candidates": [
+                {
+                    "candidate_id": "c1",
+                    "feature_id": "f1",
+                    "database_id": "LMGP01010001",
+                    "name": "PC 16:0/18:1(9Z)",
+                    "species": "PC(34:1)",
+                    "adduct": "[M+H]+",
+                    "top_ranked": True,
+                },
+                {
+                    "candidate_id": "c2",
+                    "feature_id": "f1",
+                    "database_id": "LMGP01010002",
+                    "name": "PC 18:0/16:1(9Z)",
+                    "species": "PC(34:1)",
+                    "adduct": "[M+H]+",
+                    "top_ranked": True,
+                },
+                {
+                    "candidate_id": "c3",
+                    "feature_id": "f2",
+                    "database_id": "LMFA07010001",
+                    "name": "WE 20:0/18:1(6Z)",
+                    "species": "WE 20:0/18:1(6Z)",
+                    "ABBREVIATION": "WE 38:1",
+                    "formula": "C38H74O2",
+                    "adduct": "[M+H]+",
+                    "top_ranked": True,
+                },
+            ],
+            "relations": [],
+            "adduct_relations": [],
+            "selected": {},
+            "reviewed_features": [],
+            "annotation_names": {},
+            "linked_annotations": {},
+        },
+        ["f1", "f2"],
+    )
+    assert overlay["peaks"][0]["label"] == "PC(34:1) [M+H]+"
+    wax = overlay["peaks"][1]
+    assert wax["label"] == "WE 38:1 [M+H]+"
+    assert wax["candidate_names"] == ["WE 20:0/18:1(6Z)", "WE 38:1"]
+    assert wax["annotations"][0]["source_name"] == "WE 20:0/18:1(6Z)"
 
 
 def test_mammalian_preset_retains_source_and_uses_formula_mass(monkeypatch):

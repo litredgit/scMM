@@ -296,22 +296,30 @@ const fragmentPlot = computed<Figure | undefined>(() => {
       type: 'scatter',
       mode: 'lines',
       name,
-      line: { color, width: 1.3 },
+      line: { color, width: 1.1 },
       x: peaks.flatMap(([mz]) => [mz, mz, null]),
       y: peaks.flatMap(([, intensity]) => [0, ((sign * intensity) / base) * 100, null]),
       hovertemplate: 'm/z: %{x}<br>Relative abundance: %{y:.2f}%<extra>%{fullData.name}</extra>',
+      meta: { spectrum_role: sign > 0 ? 'observed' : 'reference' },
     }
   }
+  const observedBase = Math.max(...scan.peaks.map((row) => row[1]), 0)
   return {
     data: [
-      spectrum(scan.peaks, 1, 'Measured', '#246e85'),
-      spectrum(reference.peaks, -1, 'Reference', '#c16629'),
+      spectrum(scan.peaks, 1, 'Measured', '#000000'),
+      spectrum(reference.peaks, -1, 'Reference', '#c00000'),
     ],
     layout: {
       title: { text: 'Measured and reference fragments' },
       xaxis: { title: { text: 'Fragment m/z' } },
-      yaxis: { title: { text: 'Relative abundance (%)' } },
-      meta: { annotation_record: key.value, match_row: rowIndex.value },
+      yaxis: { title: { text: 'Relative Abundance (%)' }, range: [-108, 108] },
+      meta: {
+        scmm_spectrum: true,
+        relative_intensity_allowed: false,
+        nl_value: observedBase,
+        annotation_record: key.value,
+        match_row: rowIndex.value,
+      },
     },
   }
 })

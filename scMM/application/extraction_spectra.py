@@ -126,7 +126,11 @@ def describe_profile(path, state, request, sample_id):
     display = _peak_preserving_downsample(frame, 30_000, "intensity")
     figure = go.Figure()
     figure.add_scattergl(
-        x=display.mz, y=display.intensity, mode="lines", name="Summed MS1 spectrum"
+        x=display.mz,
+        y=display.intensity,
+        mode="lines",
+        name="Summed MS1 spectrum",
+        line={"color": "#000000", "width": 1},
     )
     for status, label, color, symbol in (
         ("candidate", "Candidate peaks", "#bd7611", "circle-open"),

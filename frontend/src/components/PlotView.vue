@@ -6,9 +6,13 @@ import ImageExportDialog from './ImageExportDialog.vue'
 import resultContract from '../features/analysis/results.contract.json'
 import { useLegendOrder } from './useLegendOrder'
 import { useViewState, restoringViews } from '../api/viewState'
-import { applyViewport } from './plotViewport'
 import { applyLegend, copyFigure, plotChartKey, plotHeight } from './plotPresentation'
-import { isMassSpectrum, spectrumPresentation, type SpectrumSettings } from './spectrumPresentation'
+import {
+  isChromatogram,
+  isMassSpectrum,
+  spectrumPresentation,
+  type SpectrumSettings,
+} from './spectrumPresentation'
 import { systemPlotText } from './systemPlotText'
 import { useWorkspace } from '../stores/workspace'
 import type { Figure } from '../api/types'
@@ -33,18 +37,25 @@ const props = withDefaults(
 )
 const store = useWorkspace()
 const spectrum = computed(() => isMassSpectrum(props.figure))
+const chromatogram = computed(() => isChromatogram(props.figure))
+const qualBrowser = computed(() => spectrum.value || chromatogram.value)
 const intensityMissing = computed(
   () =>
     (props.figure.layout.meta as Record<string, unknown> | undefined)?.intensity_missing === true,
 )
-const relativeIntensityAllowed = computed(
-  () =>
-    !intensityMissing.value &&
-    (props.figure.layout.meta as Record<string, unknown> | undefined)
-      ?.relative_intensity_allowed !== false,
-)
+const relativeIntensityAllowed = computed(() => {
+  if (intensityMissing.value) return false
+  const meta = props.figure.layout.meta as Record<string, unknown> | undefined
+  if (meta?.relative_intensity_allowed === false) return false
+  if (chromatogram.value) {
+    const traces = props.figure.data as { yaxis?: string; y?: unknown[] }[]
+    const yAxes = new Set(traces.map((t) => t.yaxis ?? 'y'))
+    if (yAxes.size > 1) return false
+  }
+  return true
+})
 const spectrumSettings = ref<SpectrumSettings>({
-  relative: false,
+  relative: true,
   labels: true,
   decimals: 4,
   threshold: 1,
@@ -65,13 +76,15 @@ const spectrumDescription = computed(() => {
   if (detail.rt_seconds !== undefined) parts.push(`RT ${Number(detail.rt_seconds).toFixed(3)} s`)
   if (detail.ms_level !== undefined) parts.push(`MS${detail.ms_level}`)
   parts.push(
-    intensityMissing.value
-      ? 'Feature positions · intensity not supplied'
-      : meta.source === 'matrix_feature_stems_not_raw_profile' ||
-          meta.source === 'feature_sticks' ||
-          meta.spectrum_kind === 'feature_sticks'
-        ? 'Feature spectrum'
-        : 'Mass spectrum',
+    chromatogram.value
+      ? 'Chromatogram'
+      : intensityMissing.value
+        ? 'Feature positions · intensity not supplied'
+        : meta.source === 'matrix_feature_stems_not_raw_profile' ||
+            meta.source === 'feature_sticks' ||
+            meta.spectrum_kind === 'feature_sticks'
+          ? 'Feature spectrum'
+          : 'Mass spectrum',
   )
   return parts.join(' · ')
 })
@@ -87,7 +100,12 @@ const {
   move: moveLegend,
   reset: resetLegend,
 } = useLegendOrder(chartKey, legendNames, () => !!props.readonly)
-function orderedFigure(view: Record<string, unknown> = {}, full = false): Figure {
+function orderedFigure(
+  view: Record<string, unknown> = {},
+  full = false,
+  freezeViewport = false,
+  visibility = traceVisibility.value,
+): Figure {
   const copy = copyFigure(labeledFigure.value)
   if (full && (copy.layout.meta as Record<string, unknown> | undefined)?.spectrum_local) {
     const xaxis = copy.layout.xaxis as Record<string, unknown>
@@ -95,7 +113,7 @@ function orderedFigure(view: Record<string, unknown> = {}, full = false): Figure
     xaxis.autorange = true
   }
   for (const [index, trace] of (copy.data as Record<string, unknown>[]).entries()) {
-    if (traceVisibility.value[index] !== undefined) trace.visible = traceVisibility.value[index]
+    if (visibility[index] !== undefined) trace.visible = visibility[index]
     if (typeof trace.name === 'string') trace.legendrank = legendItems.value.indexOf(trace.name)
     if (
       ['scatter', 'scattergl', 'scatter3d'].includes(String(trace.type)) &&
@@ -112,6 +130,7 @@ function orderedFigure(view: Record<string, unknown> = {}, full = false): Figure
     chartHeight.value,
     position.value,
     view,
+    freezeViewport,
   )
 }
 const chartWidth = ref(900)
@@ -510,11 +529,14 @@ async function image(format: ImageFormat, signal: AbortSignal) {
       height = (heightMm.value * 96) / 25.4
     if (format === 'png' && width * height * (dpi.value / 96) ** 2 > 60_000_000)
       throw new Error('成图像素过多，请减小尺寸或 DPI。')
-    const copy = orderedFigure({}, exportRange.value === 'full')
+    const currentView = exportRange.value === 'current'
+    const copy = orderedFigure(
+      currentView ? exportViewport.value : {},
+      !currentView,
+      currentView,
+      exportVisibility.value,
+    )
     const identity = figureIdentity(copy)
-    if (exportRange.value === 'current') applyViewport(copy, exportViewport.value, true)
-    for (const [i, trace] of (copy.data as Record<string, unknown>[]).entries())
-      if (exportVisibility.value[i] !== undefined) trace.visible = exportVisibility.value[i]
     for (const trace of copy.data as Record<string, unknown>[])
       if (trace.type === 'scattergl') trace.type = 'scatter'
     const font = {
@@ -649,8 +671,8 @@ async function image(format: ImageFormat, signal: AbortSignal) {
 }
 </script>
 <template>
-  <div class="plot-shell" :class="{ 'mass-spectrum-shell': spectrum }">
-    <div v-if="spectrum" class="spectrum-toolbar" aria-label="质谱浏览工具">
+  <div class="plot-shell" :class="{ 'mass-spectrum-shell': qualBrowser }">
+    <div v-if="qualBrowser" class="spectrum-toolbar" aria-label="质谱浏览工具">
       <div class="spectrum-caption">{{ spectrumDescription }}</div>
       <div class="spectrum-tools">
         <label
@@ -683,7 +705,7 @@ async function image(format: ImageFormat, signal: AbortSignal) {
           </select></label
         >
         <button @click="spectrumView('back')" :disabled="!spectrumHistory.length">上一视图</button>
-        <button @click="spectrumView('reset')">恢复全谱</button>
+        <button @click="spectrumView('reset')">{{ chromatogram ? '恢复全图' : '恢复全谱' }}</button>
         <button @click="spectrumView('y-in')" aria-label="纵轴放大">Y × 2</button>
         <button @click="spectrumView('y-out')" aria-label="纵轴缩小">Y ÷ 2</button>
         <details class="spectrum-label-settings">
@@ -696,7 +718,8 @@ async function image(format: ImageFormat, signal: AbortSignal) {
                 @change="renderer.retry()"
               />显示标签</label
             >
-            <label>m/z 小数位<span>4</span> </label>
+            <label v-if="!chromatogram">m/z 小数位<span>4</span> </label>
+            <label v-else>RT 小数位<span>2 (min)</span> </label>
             <label
               >标签阈值（基峰 %）<input
                 v-model.number="spectrumSettings.threshold"
@@ -869,20 +892,20 @@ async function image(format: ImageFormat, signal: AbortSignal) {
   max-width: 100%;
 }
 .mass-spectrum-shell {
-  border: 1px solid #d8dee7;
-  background: #fff;
-  border-radius: 4px;
+  border: 1px solid #222222;
+  background: #ffffff;
+  border-radius: 2px;
 }
 .spectrum-toolbar {
-  padding: 0.7rem 0.9rem;
-  border-bottom: 1px solid #dde2e8;
-  background: #f7f8fa;
+  padding: 0.4rem 0.65rem;
+  border-bottom: 1px solid #d4d8dc;
+  background: #ffffff;
 }
 .spectrum-caption {
-  font-family: Arial, sans-serif;
-  font-size: 0.8rem;
-  color: #333;
-  margin-bottom: 0.5rem;
+  font-family: Arial, Helvetica, sans-serif;
+  font-size: 0.78rem;
+  color: #111111;
+  margin-bottom: 0.35rem;
 }
 .spectrum-tools {
   display: flex;

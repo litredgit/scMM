@@ -13,7 +13,7 @@ import LipidNetworkPanel from './LipidNetworkPanel.vue'
 import AnnotationSpectrum from '../annotation/AnnotationSpectrum.vue'
 import ProfileReviewPanel from '../annotation/ProfileReviewPanel.vue'
 import type { ProfileCandidate } from '../annotation/profileReview'
-import { ms2Label } from './lipids'
+import { ms2Label, type CandidateGroup } from './lipids'
 import { useLipidPanel } from './useLipidPanel'
 const props = defineProps<{ source: AnnotationSource }>()
 const router = useRouter()
@@ -124,16 +124,62 @@ const currentResult = computed(() =>
     : undefined,
 )
 const profileCandidates = ref<ProfileCandidate[]>([])
-function compositionDiffers(row: Record<string, unknown>) {
-  const compact = (value: unknown) => String(value ?? '').replace(/[()\s]/g, '')
-  return !!row.species && compact(row.species) !== compact(row.name)
+const featureCandidateGroups = computed<CandidateGroup[]>(
+  () => currentResult.value?.feature_candidate_groups ?? [],
+)
+const featureCandidateGroupTotal = computed(
+  () => currentResult.value?.feature_candidate_group_total ?? featureCandidateGroups.value.length,
+)
+const candidateGroups = computed<CandidateGroup[]>(() => results.value?.candidate_groups ?? [])
+const candidateGroupTotal = computed(
+  () => results.value?.candidate_group_total ?? candidateGroups.value.length,
+)
+function groupSelectionState(group: CandidateGroup) {
+  const chosen = group.candidate_ids.filter((id) => selection.value.includes(id)).length
+  return {
+    all: chosen > 0 && chosen === group.candidate_ids.length,
+    partial: chosen > 0 && chosen < group.candidate_ids.length,
+  }
+}
+function toggleGroupSelection(group: CandidateGroup, checked: boolean) {
+  const ids = new Set(group.candidate_ids)
+  if (checked) {
+    selection.value = [...new Set([...selection.value, ...group.candidate_ids])]
+  } else {
+    selection.value = selection.value.filter((id) => !ids.has(id))
+  }
+}
+function uniqueEvidenceAnnotations(
+  annotations:
+    | {
+        candidate_id: string
+        display_name?: string
+        name: string
+        adduct: string
+        isotope_order: number
+        database_filename?: string
+        ms2_status: string
+      }[]
+    | undefined,
+) {
+  if (!annotations?.length) return []
+  const seen = new Set<string>()
+  return annotations.filter((row) => {
+    const key = `${row.display_name || row.name}|${row.adduct}|${row.isotope_order}|${row.database_filename ?? ''}|${row.ms2_status}`
+    if (seen.has(key)) return false
+    seen.add(key)
+    return true
+  })
 }
 watch([sourceIdentity, version], () => {
   profileCandidates.value = []
 })
+function profileCandidateSelected(id: unknown) {
+  return profileCandidates.value.some((candidate) => candidate.candidate_id === id)
+}
 function addProfileCandidate(row: Record<string, unknown>) {
   const id = String(row.candidate_id)
-  if (profileCandidates.value.some((candidate) => candidate.candidate_id === id)) {
+  if (profileCandidateSelected(id)) {
     profileCandidates.value = profileCandidates.value.filter(
       (candidate) => candidate.candidate_id !== id,
     )
@@ -577,38 +623,45 @@ watch(
           <p v-if="resultLoading && !currentResult" role="status">正在读取当前峰的候选…</p>
           <template v-if="currentResult">
             <article
-              v-for="row in currentResult.feature_candidates.rows"
-              :key="String(row.candidate_id)"
+              v-for="group in featureCandidateGroups"
+              :key="group.group_key"
               class="candidate-card"
             >
               <label class="lipid-check">
                 <input
-                  v-model="selection"
                   type="checkbox"
-                  :value="String(row.candidate_id)"
-                  :aria-label="`指定 ${row.database_id} ${row.adduct}`"
+                  :checked="groupSelectionState(group).all"
+                  :indeterminate.prop="groupSelectionState(group).partial"
+                  :aria-label="`指定 ${group.label} ${group.adduct}`"
                   :disabled="store.busy"
+                  @change="toggleGroupSelection(group, ($event.target as HTMLInputElement).checked)"
                 />
-                <strong>{{ row.name }}</strong>
+                <strong>{{ group.label }}</strong>
+                <span v-if="group.member_count > 1" class="muted">
+                  ({{ group.member_count }} 条同组成)
+                </span>
               </label>
               <p>
-                {{ row.database_filename }} · {{ row.adduct }} · {{ number(row.ppm_error) }} ppm
+                {{ group.database_filename }} · {{ group.adduct }} · {{ number(group.ppm_error) }}
+                ppm
               </p>
-              <p v-if="compositionDiffers(row)">总组成 {{ row.species }}</p>
               <p>
-                {{ ms2Label(row.ms2_status) }} · {{ row.top_ranked ? '规则推荐' : '容差内候选' }}
+                {{ ms2Label(group.ms2_status) }} ·
+                {{ group.top_ranked ? '规则推荐' : '容差内候选' }}
               </p>
-              <p v-if="row.source_annotation_level">
-                原表注释 {{ row.source_annotation_level }} · MSI {{ row.source_msi_level }}
+              <p v-if="group.rows[0]?.source_annotation_level">
+                原表注释 {{ group.rows[0].source_annotation_level }} · MSI
+                {{ group.rows[0].source_msi_level }}
               </p>
-              <p v-if="row.source_formula_conflict">
+              <p v-if="group.rows[0]?.source_formula_conflict">
                 原表理论 m/z 与分子式及加合物不一致，仅提供质量候选。
               </p>
-              <details>
+              <details v-if="group.member_count === 1">
                 <summary>候选详情</summary>
                 <dl class="candidate-details">
                   <template
                     v-for="key in [
+                      'name',
                       'database_record_id',
                       'formula',
                       'theoretical_mz',
@@ -622,50 +675,103 @@ watch(
                     :key="key"
                   >
                     <dt><FieldLabel :name="key" /></dt>
-                    <dd>{{ row[key] ?? '—' }}</dd>
+                    <dd>{{ group.rows[0]?.[key] ?? '—' }}</dd>
                   </template>
                 </dl>
-                <dl v-if="row.source_row" class="candidate-details">
+                <dl v-if="group.rows[0]?.source_row" class="candidate-details">
                   <dt>原表编号</dt>
-                  <dd>{{ row.source_row }}</dd>
+                  <dd>{{ group.rows[0].source_row }}</dd>
                   <dt>原表实测 m/z</dt>
-                  <dd>{{ row.source_observed_mz }}</dd>
+                  <dd>{{ group.rows[0].source_observed_mz }}</dd>
                   <dt>原表加合物</dt>
-                  <dd>{{ row.source_adduct }}</dd>
+                  <dd>{{ group.rows[0].source_adduct }}</dd>
                   <dt>原表质量误差（ppm）</dt>
-                  <dd>{{ row.source_ppm_error }}</dd>
+                  <dd>{{ group.rows[0].source_ppm_error }}</dd>
                   <dt>原表理论值与分子式计算值之差（ppm）</dt>
-                  <dd>{{ row.source_formula_ppm_error }}</dd>
+                  <dd>{{ group.rows[0].source_formula_ppm_error }}</dd>
                 </dl>
-                <button class="preview" @click="evidenceFor(String(row.candidate_id))">
+                <button
+                  class="preview"
+                  @click="evidenceFor(String(group.rows[0]?.candidate_id ?? ''))"
+                >
                   关联此候选的证据
                 </button>
               </details>
+              <details v-else>
+                <summary>展开原始库条目（{{ group.member_count }} 条）</summary>
+                <div class="group-members">
+                  <div
+                    v-for="row in group.rows"
+                    :key="String(row.candidate_id)"
+                    class="group-member-item"
+                  >
+                    <label class="lipid-check">
+                      <input
+                        v-model="selection"
+                        type="checkbox"
+                        :value="String(row.candidate_id)"
+                        :aria-label="`指定 ${row.database_id} ${row.adduct}`"
+                        :disabled="store.busy"
+                      />
+                      <span>{{ row.name }}</span>
+                    </label>
+                    <p class="muted">
+                      {{ row.database_record_id || row.database_id }} · {{ row.formula }} ·
+                      {{ number(row.ppm_error) }} ppm · {{ ms2Label(row.ms2_status) }}
+                    </p>
+                    <div class="actions">
+                      <button class="text-button" @click="evidenceFor(String(row.candidate_id))">
+                        关联证据
+                      </button>
+                      <button
+                        v-if="row.formula && !row.source_formula_conflict"
+                        type="button"
+                        class="text-button"
+                        :aria-pressed="profileCandidateSelected(row.candidate_id)"
+                        :disabled="
+                          store.busy ||
+                          (profileCandidates.length === 2 &&
+                            !profileCandidateSelected(row.candidate_id))
+                        "
+                        @click="addProfileCandidate(row)"
+                      >
+                        {{
+                          profileCandidateSelected(row.candidate_id)
+                            ? '移出原始谱复核'
+                            : '选入原始谱复核'
+                        }}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </details>
               <button
-                v-if="row.formula && !row.source_formula_conflict"
+                v-if="
+                  group.member_count === 1 &&
+                  group.rows[0]?.formula &&
+                  !group.rows[0]?.source_formula_conflict
+                "
                 type="button"
                 class="text-button"
-                :aria-pressed="
-                  profileCandidates.some((item) => item.candidate_id === row.candidate_id)
-                "
+                :aria-pressed="profileCandidateSelected(group.rows[0].candidate_id)"
                 :disabled="
                   store.busy ||
                   (profileCandidates.length === 2 &&
-                    !profileCandidates.some((item) => item.candidate_id === row.candidate_id))
+                    !profileCandidateSelected(group.rows[0].candidate_id))
                 "
-                @click="addProfileCandidate(row)"
+                @click="addProfileCandidate(group.rows[0])"
               >
                 {{
-                  profileCandidates.some((item) => item.candidate_id === row.candidate_id)
+                  profileCandidateSelected(group.rows[0].candidate_id)
                     ? '移出原始谱复核'
                     : '选入原始谱复核'
                 }}
               </button>
             </article>
-            <div v-if="currentResult.feature_candidates.total > limit" class="actions">
+            <div v-if="featureCandidateGroupTotal > limit" class="actions">
               <button :disabled="offset === 0" @click="pageCandidates(-1)">候选上一页</button>
               <button
-                :disabled="offset + limit >= currentResult.feature_candidates.total"
+                :disabled="offset + limit >= featureCandidateGroupTotal"
                 @click="pageCandidates(1)"
               >
                 候选下一页
@@ -702,7 +808,7 @@ watch(
       <template #evidence="{ annotations }">
         <p v-if="!annotations?.length" class="muted">当前峰没有候选二级条目。</p>
         <article
-          v-for="row in annotations"
+          v-for="row in uniqueEvidenceAnnotations(annotations)"
           :key="`${row.candidate_id}:${row.adduct}:${row.isotope_order}`"
           class="candidate-card"
         >
@@ -861,7 +967,8 @@ watch(
         </details>
         <p>
           {{ results.features.length }} / {{ results.total_features }} 特征 ·
-          {{ results.candidates.total }} 条候选 · {{ results.isotopes.total }} 条关系证据
+          {{ candidateGroupTotal }} 组总组成（{{ results.candidates.total }} 条原始候选） ·
+          {{ results.isotopes.total }} 条关系证据
         </p>
         <p class="muted lipid-path">
           {{ results.database.filename }} · 强度来源 {{ results.intensity_layer || 'X' }}
@@ -873,7 +980,7 @@ watch(
                 <th>特征 ID</th>
                 <th>实测 m/z</th>
                 <th>理论 m/z</th>
-                <th>物质名</th>
+                <th>总组成 / 物质名</th>
                 <th>当前数据库二级匹配</th>
                 <th>主类</th>
                 <th>数据库 ID</th>
@@ -894,35 +1001,51 @@ watch(
               </tr>
             </thead>
             <tbody>
-              <tr v-for="row in results.candidates.rows" :key="String(row.candidate_id)">
+              <tr v-for="group in candidateGroups" :key="group.group_key">
                 <td>
-                  <button class="text-button" @click="selectFeature(String(row.feature_id))">
-                    {{ row.feature_id }}
+                  <button class="text-button" @click="selectFeature(group.feature_id)">
+                    {{ group.feature_id }}
                   </button>
                 </td>
-                <td>{{ Number(row.query_mz).toFixed(4) }}</td>
+                <td>{{ Number(group.query_mz).toFixed(4) }}</td>
                 <td>
-                  {{ Number(row.theoretical_mz).toFixed(4)
-                  }}<HelpTip :text="String(row.theoretical_mz)" label="完整理论质量" />
+                  {{ Number(group.theoretical_mz).toFixed(4)
+                  }}<HelpTip :text="String(group.theoretical_mz)" label="完整理论质量" />
                 </td>
-                <td>{{ row.name }}</td>
-                <td>{{ ms2Label(row.ms2_status) }}</td>
-                <td>{{ row.MAIN_CLASS }}</td>
-                <td>{{ row.database_id }}</td>
-                <td>{{ row.formula }}</td>
-                <td>{{ row.adduct }}</td>
-                <td>{{ number(row.ppm_error) }}</td>
-                <td>{{ row.ppm_band }}</td>
+                <td>
+                  <strong>{{ group.label }}</strong>
+                  <details v-if="group.member_count > 1" class="inline-members">
+                    <summary>含 {{ group.member_count }} 条链长/异构条目</summary>
+                    <ul>
+                      <li v-for="item in group.rows" :key="String(item.candidate_id)">
+                        {{ item.name }} ({{ item.database_record_id || item.database_id }})
+                      </li>
+                    </ul>
+                  </details>
+                </td>
+                <td>{{ ms2Label(group.ms2_status) }}</td>
+                <td>{{ group.MAIN_CLASS }}</td>
+                <td>
+                  {{
+                    group.member_count > 1
+                      ? `${group.rows[0]?.database_id ?? ''} 等 ${group.member_count} 项`
+                      : group.rows[0]?.database_id
+                  }}
+                </td>
+                <td>{{ group.formula }}</td>
+                <td>{{ group.adduct }}</td>
+                <td>{{ number(group.ppm_error) }}</td>
+                <td>{{ group.ppm_band }}</td>
                 <td
                   :title="
                     [
                       '支持样本 ' +
-                        (Array.isArray(row.network_samples) && row.network_samples.length
-                          ? row.network_samples.join('、')
+                        (Array.isArray(group.network_samples) && group.network_samples.length
+                          ? group.network_samples.join('、')
                           : '无'),
                       '关系 ' +
-                        (Array.isArray(row.network_relations) && row.network_relations.length
-                          ? row.network_relations
+                        (Array.isArray(group.network_relations) && group.network_relations.length
+                          ? group.network_relations
                               .map((relation) =>
                                 relation === 'isotope'
                                   ? '同位素'
@@ -935,20 +1058,23 @@ watch(
                     ].join(' · ')
                   "
                 >
-                  {{ ['无可用支持', '单样本支持', '同条件重复支持'][Number(row.network_level ?? 0)]
-                  }}{{ row.network_inconsistent ? ' · 重复不一致' : '' }}
+                  {{
+                    ['无可用支持', '单样本支持', '同条件重复支持'][
+                      Number(group.network_level ?? 0)
+                    ]
+                  }}{{ group.network_inconsistent ? ' · 重复不一致' : '' }}
                 </td>
-                <td>{{ row.class_score }}</td>
-                <td>{{ row.adduct_score }}</td>
-                <td>{{ row.scored ? row.rule_score : '未评分' }}</td>
+                <td>{{ group.class_score }}</td>
+                <td>{{ group.adduct_score }}</td>
+                <td>{{ group.scored ? group.rule_score : '未评分' }}</td>
                 <td>
-                  {{ row.top_ranked ? '首档并列推荐' : '完整候选'
-                  }}<HelpTip :text="String(row.score_evidence)" label="评分明细" />
+                  {{ group.top_ranked ? '首档并列推荐' : '完整候选'
+                  }}<HelpTip :text="String(group.score_evidence)" label="评分明细" />
                 </td>
               </tr>
             </tbody>
           </table>
-          <p v-if="!results.candidates.rows.length" class="muted">没有符合筛选条件的候选。</p>
+          <p v-if="!candidateGroups.length" class="muted">没有符合筛选条件的候选。</p>
         </div>
         <div class="actions">
           <button
@@ -958,11 +1084,11 @@ watch(
           >
             候选上一页</button
           ><span
-            >{{ offset + 1 }}–{{ offset + results.candidates.rows.length }} /
-            {{ results.candidates.total }} 条</span
+            >{{ candidateGroups.length ? offset + 1 : 0 }}–{{ offset + candidateGroups.length }} /
+            {{ candidateGroupTotal }} 组</span
           ><button
             class="secondary"
-            :disabled="store.busy || offset + limit >= results.candidates.total"
+            :disabled="store.busy || offset + limit >= candidateGroupTotal"
             @click="pageCandidates(1)"
           >
             候选下一页
@@ -1040,7 +1166,9 @@ watch(
                     {{ Number(row.isotope_mz).toFixed(4) }} /
                     {{ Number(row.predicted_mz).toFixed(4) }}
                   </td>
-                  <td>{{ row.name }} {{ row.adduct }}</td>
+                  <td :title="String(row.name ?? '')">
+                    {{ row.species || row.name }} {{ row.adduct }}
+                  </td>
                   <td>M+{{ row.order }}</td>
                   <td>{{ row.sample_name ?? row.sample }}</td>
                   <td>{{ number(row.ppm_error) }}</td>
@@ -1227,6 +1355,27 @@ legend {
 }
 .candidate-details dd {
   margin: 0;
+}
+.group-members {
+  margin-top: 4px;
+  padding-left: 10px;
+  border-left: 2px solid var(--border);
+  display: grid;
+  gap: 6px;
+}
+.group-member-item p {
+  margin: 2px 0;
+  font-size: 0.76rem;
+}
+.inline-members {
+  margin-top: 2px;
+  font-size: 0.76rem;
+}
+.inline-members ul {
+  margin: 3px 0 0;
+  padding-left: 16px;
+  max-height: 120px;
+  overflow: auto;
 }
 .lipid-results {
   margin-top: 12px;

@@ -362,13 +362,16 @@ def _spectrum_annotation(
     row, *, role="candidate", relation=None, adduct=None, manual=False, input_identity=None
 ):
     from .lipid_evidence import ms2_status
+    from .lipid_names import record_species
 
     relation = relation or {}
+    species = record_species(row)
     return {
         "candidate_id": row["candidate_id"],
         "source_feature_id": row["feature_id"],
         "name": row["name"],
-        "display_name": row["name"],
+        "species": species,
+        "display_name": species,
         "source_name": row["name"],
         "adduct": row["adduct"] if adduct is None else adduct,
         "isotope_order": relation.get("order", 0),
@@ -468,9 +471,12 @@ def spectrum_overlay(version, ids, *, feature_id="", sample=""):
     counts = {}
     names = {}
     reviewed = set(version.get("reviewed_features", []))
+    from .lipid_names import record_species
+
     for row in version["candidates"]:
         counts[row["feature_id"]] = counts.get(row["feature_id"], 0) + 1
-        names.setdefault(row["feature_id"], set()).add(row["name"])
+        names.setdefault(row["feature_id"], set()).add(record_species(row))
+        names[row["feature_id"]].add(row["name"])
         selection = version["selected"].get(row["feature_id"])
         if (selection is not None and row["candidate_id"] in selection) or (
             selection is None and row["top_ranked"]
@@ -568,7 +574,7 @@ def spectrum_overlay(version, ids, *, feature_id="", sample=""):
                 unique_annotations[key] = annotation
         annotations = list(unique_annotations.values())
         descriptions = [
-            f"{row['name']} {row['adduct']}"
+            f"{row['display_name']} {row['adduct']}"
             + (f" M+{row['isotope_order']}" if row["isotope_order"] else "")
             for row in annotations
         ]

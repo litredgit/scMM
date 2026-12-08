@@ -44,15 +44,41 @@ export interface LipidInfo {
     mass_only?: boolean
   }[]
 }
+export interface CandidateGroup {
+  group_key: string
+  label: string
+  feature_id: string
+  formula: string
+  adduct: string
+  query_mz?: number
+  theoretical_mz?: number
+  ppm_error?: number
+  abs_ppm_error?: number
+  ppm_band?: string
+  CATEGORY?: string
+  MAIN_CLASS?: string
+  SUB_CLASS?: string
+  database_filename?: string
+  ms2_status?: string
+  top_ranked?: boolean
+  scored?: boolean
+  class_score?: number
+  adduct_score?: number
+  rule_score?: number
+  score_evidence?: string
+  network_level?: number
+  network_inconsistent?: boolean
+  network_samples?: string[]
+  network_relations?: string[]
+  candidate_ids: string[]
+  member_count: number
+  rows: Record<string, unknown>[]
+}
 export interface LipidResults {
-  candidate_groups?: {
-    label: string
-    feature_id: string
-    formula: string
-    adduct: string
-    rows: Record<string, unknown>[]
-  }[]
+  candidate_groups?: CandidateGroup[]
   candidate_group_total?: number
+  feature_candidate_groups?: CandidateGroup[]
+  feature_candidate_group_total?: number
   version: string
   review_revision?: number
   parameters: Record<string, unknown>

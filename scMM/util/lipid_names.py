@@ -105,6 +105,23 @@ def species_label(name):
     return _standard_species(name) or name
 
 
+def _append_formula_isotopes(label, record):
+    # Some libraries carry fixed-isotope labels only in the formula field.
+    if "[M[" in label:
+        return label
+    formula = str(record.get("FORMULA") or record.get("formula") or "")
+    isotopes = []
+    for a, e, b, f, count in re.findall(
+        r"(?:\[(\d+)([A-Z][a-z]?)\]|\((\d+)\)([A-Z][a-z]?))(\d*)", formula
+    ):
+        isotopes.append(f"[{a or b}]{e or f}{count if count != '1' else ''}")
+    for element, count in re.findall(r"([DT])(?![a-z])(\d*)", formula):
+        isotopes.append(f"[{'2' if element == 'D' else '3'}]H{count if count != '1' else ''}")
+    if isotopes:
+        return label + "[M" + "".join(sorted(isotopes)) + "]"
+    return label
+
+
 def record_species(record):
     values = [
         str(record[key])
@@ -114,19 +131,15 @@ def record_species(record):
     for value in values:
         label = _standard_species(value.strip())
         if label is not None:
-            # Some libraries carry fixed-isotope labels only in the formula field.
-            if "[M[" not in label:
-                formula = str(record.get("FORMULA") or record.get("formula") or "")
-                isotopes = []
-                for a, e, b, f, count in re.findall(
-                    r"(?:\[(\d+)([A-Z][a-z]?)\]|\((\d+)\)([A-Z][a-z]?))(\d*)", formula
-                ):
-                    isotopes.append(f"[{a or b}]{e or f}{count if count != '1' else ''}")
-                for element, count in re.findall(r"([DT])(?![a-z])(\d*)", formula):
-                    isotopes.append(
-                        f"[{'2' if element == 'D' else '3'}]H{count if count != '1' else ''}"
-                    )
-                if isotopes:
-                    label += "[M" + "".join(sorted(isotopes)) + "]"
-            return label
-    return str(record.get("COMMON_NAME") or record.get("name") or (values[0] if values else ""))
+            return _append_formula_isotopes(label, record)
+    # Fall back to official species-level LMSD abbreviations (e.g. WE 38:1, FAHFA 32:1;O)
+    # when the lipid class is outside Goslin's conservative whitelist.
+    abbr = str(record.get("ABBREVIATION") or "").strip()
+    if abbr and "/" not in abbr and "_" not in abbr and re.search(r"\b\d+:\d+", abbr):
+        return _append_formula_isotopes(abbr, record)
+    return str(
+        record.get("species")
+        or record.get("COMMON_NAME")
+        or record.get("name")
+        or (values[0] if values else "")
+    )

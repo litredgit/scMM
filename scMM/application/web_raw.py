@@ -234,11 +234,17 @@ class RawWorkflow:
                 if "reference_mz" in frame
                 else [("", frame)]
             )
-            for name, group in groups:
+            chrom_colors = ("#000000", "#c00000", "#0055aa", "#007a3d", "#b86814", "#6b2d8b")
+            for idx, (name, group) in enumerate(groups):
                 group = group.reset_index(drop=True)
                 shown = _peak_preserving_downsample(group, 30000, "intensity")
+                line_color = "#000000" if x == "mz" else chrom_colors[idx % len(chrom_colors)]
                 figure.add_scattergl(
-                    x=shown[x], y=shown.intensity, name=str(name) or kind.upper(), mode="lines"
+                    x=shown[x],
+                    y=shown.intensity,
+                    name=str(name) or kind.upper(),
+                    mode="lines",
+                    line={"color": line_color, "width": 1},
                 )
             figure.update_layout(
                 title={
@@ -250,6 +256,7 @@ class RawWorkflow:
                 xaxis_title="m/z" if x == "mz" else "RT (s)",
                 yaxis_title="Intensity",
                 meta={
+                    **({"scmm_spectrum": True} if x == "mz" else {"scmm_chromatogram": True}),
                     "parameters": options,
                     "sample_id": sample_id,
                     "detail": detail,

@@ -38,7 +38,13 @@ test('raw overlap and acquisition MS2 stay traceable through the desktop review 
   await page.getByLabel('脂质数据库文件').selectOption({ label: 'zz-profile.sdf' })
   await page.getByRole('button', { name: '运行精确质量候选注释' }).click()
   await peak(page, 'parent').click()
-  await spectrum.getByRole('button', { name: '选入原始谱复核' }).click()
+  await spectrum.getByText('展开原始库条目（2 条）').click()
+  const isomer = spectrum.locator('.group-member-item').filter({ hasText: 'LMGP01010023' })
+  await isomer.getByRole('button', { name: '选入原始谱复核' }).click()
+  await expect(isomer.getByRole('button', { name: '移出原始谱复核' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  )
   await peak(page, 'competing').click()
   await spectrum.getByRole('button', { name: '选入原始谱复核' }).click()
   await expect(spectrum.locator('.js-plotly-plot')).toBeInViewport({ ratio: 0.9 })
@@ -49,6 +55,7 @@ test('raw overlap and acquisition MS2 stay traceable through the desktop review 
   await dialog.getByRole('button', { name: '运行并记录复核' }).click()
   await expect(dialog).toContainText('scan=47')
   await expect(dialog).toContainText('8.94 mDa')
+  await expect(dialog).toContainText('PC 16:0/18:2')
   await expect(dialog.locator('.js-plotly-plot')).toBeInViewport({ ratio: 0.95 })
   await dialog.getByRole('link', { name: /打开证据记录/ }).click()
   await expect(page.getByRole('region', { name: '原始谱复核结果' })).toContainText('scan=47')
@@ -273,7 +280,8 @@ test('clicking an observed peak links the candidate table and spectrum review co
   await page.getByRole('button', { name: '保存人工指定', exact: true }).click()
   await expect(spectrum.locator('.selected-peak')).toContainText('Reviewed candidate')
   await spectrum.getByLabel('谱图强度显示').selectOption('true')
-  await expect(chart).toContainText('Relative abundance (%)')
+  await expect(chart).toContainText('Relative Abundance (%)')
+  await expect(chart).toContainText('NL:')
   await spectrum.getByRole('button', { name: '恢复全谱', exact: true }).click()
   await spectrum.screenshot({ path: test.info().outputPath('annotation-spectrum.png') })
   await expect

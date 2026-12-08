@@ -11,9 +11,87 @@ export interface SpectrumSettings {
 
 export function isMassSpectrum(figure: Figure) {
   const meta = figure.layout.meta as Record<string, unknown> | undefined
+  if (meta?.scmm_spectrum === true) return true
   const axis = figure.layout.xaxis as { title?: string | { text?: string } } | undefined
   const title = typeof axis?.title === 'string' ? axis.title : axis?.title?.text
-  return meta?.scmm_spectrum === true || /^m\s*\/\s*z$/i.test(title?.trim() ?? '')
+  return /^(?:(?:parent|overlap|fragment)\s+)?m\s*\/\s*z$/i.test(title?.trim() ?? '')
+}
+
+function isTimeAxis(axis: Record<string, unknown> | undefined) {
+  const title = axis?.title as { text?: string } | string | undefined
+  return /(?:RT|Time|Retention time)\s*\((?:s|min)(?:[;)]|$)/i.test(
+    typeof title === 'string' ? title : (title?.text ?? ''),
+  )
+}
+
+export function isChromatogram(figure: Figure) {
+  if (isMassSpectrum(figure)) return false
+  const meta = figure.layout.meta as Record<string, unknown> | undefined
+  if (meta?.scmm_chromatogram === true) return true
+  return Object.entries(figure.layout).some(
+    ([key, value]) => /^xaxis\d*$/.test(key) && isTimeAxis(value as Record<string, unknown>),
+  )
+}
+
+const QUAL_CHROMATOGRAM_COLORS = ['#000000', '#c00000', '#0055aa', '#007a3d', '#b86814', '#6b2d8b']
+
+function formatNL(value: number) {
+  if (!Number.isFinite(value) || value <= 0) return ''
+  return value.toExponential(2).replace(/e\+?/, 'E')
+}
+
+const QUAL_FONT = { family: 'Arial, Helvetica, sans-serif', size: 10, color: '#000000' }
+
+function basePeakAnnotation(base: number) {
+  const value = formatNL(base)
+  if (!value) return
+  return {
+    xref: 'paper',
+    yref: 'paper',
+    x: 0.995,
+    y: 0.99,
+    xanchor: 'right',
+    yanchor: 'top',
+    text: `NL: ${value}`,
+    showarrow: false,
+    font: QUAL_FONT,
+    bgcolor: 'rgba(255,255,255,0.82)',
+  }
+}
+
+function withinRange(value: number, range: number[] | undefined) {
+  if (range?.length !== 2) return true
+  const [first, last] = range as [number, number]
+  return value >= Math.min(first, last) && value <= Math.max(first, last)
+}
+
+function visibleTrace(trace: Record<string, unknown>) {
+  return trace.visible !== false && trace.visible !== 'legendonly'
+}
+
+function qualAxis(base: Record<string, unknown> | undefined, extras: Record<string, unknown> = {}) {
+  return {
+    ...base,
+    showline: true,
+    linecolor: '#000000',
+    linewidth: 1,
+    mirror: false,
+    ticks: 'outside',
+    ticklen: 4,
+    tickwidth: 1,
+    tickcolor: '#000000',
+    tickfont: QUAL_FONT,
+    minor: {
+      ticks: 'outside',
+      ticklen: 2.5,
+      tickwidth: 0.8,
+      tickcolor: '#000000',
+      showgrid: false,
+    },
+    showgrid: false,
+    zeroline: false,
+    ...extras,
+  }
 }
 
 /** Plotly 6 transports NumPy vectors as little-endian base64 typed arrays. */
@@ -51,32 +129,156 @@ export function spectrumPresentation(
   height = 460,
   legend = 'right',
   viewport: Record<string, unknown> = {},
+  freezeViewport = false,
 ) {
   if (!isMassSpectrum(figure)) {
     const traces = figure.data as Record<string, unknown>[]
-    const timeAxis = (axis: Record<string, unknown>) => {
-      const title = axis.title as { text?: string } | string | undefined
-      return /(?:RT|Time|Retention time)\s*\(s(?:[;)]|$)/i.test(
-        typeof title === 'string' ? title : (title?.text ?? ''),
-      )
-    }
     const timeReferences = new Set(
       Object.entries(figure.layout)
         .filter(
-          ([key, value]) => /^xaxis\d*$/.test(key) && timeAxis(value as Record<string, unknown>),
+          ([key, value]) => /^xaxis\d*$/.test(key) && isTimeAxis(value as Record<string, unknown>),
         )
         .flatMap(([key, value]) => [
           key.replace('axis', ''),
           String((value as Record<string, unknown>).matches ?? ''),
         ]),
     )
+    const meta = (figure.layout.meta ?? {}) as Record<string, unknown>
+    const isChrom = meta.scmm_chromatogram === true || timeReferences.size > 0
+    if (!isChrom) return freezeViewport ? applyViewport(figure, viewport, true) : figure
+    for (const trace of traces) {
+      for (const coordinate of ['x', 'y']) {
+        const vector = spectrumVector(trace[coordinate])
+        if (vector) trace[coordinate] = vector
+      }
+    }
+    const yAxisKeys = [
+      ...new Set(traces.map((trace) => String(trace.yaxis ?? 'y').replace('y', 'yaxis'))),
+    ]
+    if (!yAxisKeys.length) yAxisKeys.push('yaxis')
+    let base = 0
+    let hasNegative = false
+    for (const trace of traces) {
+      for (const y of (Array.isArray(trace.y) ? trace.y : []) as unknown[]) {
+        if (typeof y === 'number' && Number.isFinite(y)) {
+          if (y < 0) hasNegative = true
+          base = Math.max(base, Math.abs(y))
+        }
+      }
+    }
+    const singlePanel = yAxisKeys.length === 1
+    const relativeAllowed =
+      singlePanel &&
+      !hasNegative &&
+      meta.intensity_missing !== true &&
+      meta.relative_intensity_allowed !== false
+    const relative = settings.relative && relativeAllowed
+    if (typeof meta.nl_value === 'number' && meta.nl_value > 0) base = meta.nl_value
+    const factor = relative && base > 0 ? 100 / base : 1
+    const threshold = Number.isFinite(settings.threshold)
+      ? Math.max(0, Math.min(100, settings.threshold))
+      : 1
+    let lineTraceIndex = 0
+    const peaks: { x: number; y: number }[] = []
+    const hasExplicitMarkers = traces.some(
+      (trace) => visibleTrace(trace) && String(trace.mode ?? '').includes('markers'),
+    )
+    for (const trace of traces) {
+      if (typeof trace.hovertemplate === 'string') {
+        let template = trace.hovertemplate.replace(/%\{y(?::[^}]*)?\}/g, '%{y:.2e}')
+        if (relative)
+          template = template.replace(
+            /\b(?:Mean )?[Ii]ntensity(?=\s*[:=])/g,
+            'Relative Abundance (%)',
+          )
+        trace.hovertemplate = template
+      }
+      if (String(trace.mode ?? '').includes('lines')) {
+        const existingLine = (trace.line ?? {}) as Record<string, unknown>
+        trace.line = {
+          color: QUAL_CHROMATOGRAM_COLORS[lineTraceIndex % QUAL_CHROMATOGRAM_COLORS.length],
+          width: 1,
+          ...existingLine,
+        }
+        lineTraceIndex++
+        if (
+          singlePanel &&
+          !hasExplicitMarkers &&
+          visibleTrace(trace) &&
+          Array.isArray(trace.x) &&
+          Array.isArray(trace.y)
+        ) {
+          const xs = trace.x as unknown[]
+          const ys = trace.y as unknown[]
+          for (let index = 1; index < ys.length - 1; index++) {
+            const v = ys[index]
+            const rt = xs[index]
+            if (
+              typeof v !== 'number' ||
+              typeof rt !== 'number' ||
+              !Number.isFinite(v) ||
+              !Number.isFinite(rt) ||
+              v <= 0 ||
+              v < (base * threshold) / 100
+            )
+              continue
+            const before = ys[index - 1]
+            const after = ys[index + 1]
+            if (
+              (typeof before === 'number' && before > v) ||
+              (typeof after === 'number' && after >= v)
+            )
+              continue
+            peaks.push({ x: rt, y: v * factor })
+          }
+        }
+      }
+      if (relative && Array.isArray(trace.y)) {
+        trace.y = trace.y.map((v) => (typeof v === 'number' && Number.isFinite(v) ? v * factor : v))
+      }
+    }
+    for (const yKey of yAxisKeys) {
+      const existing = figure.layout[yKey] as Record<string, unknown> | undefined
+      const existingTitle = existing?.title as { text?: string } | string | undefined
+      const titleText = typeof existingTitle === 'string' ? existingTitle : existingTitle?.text
+      const panelTraces = traces.filter(
+        (trace) => String(trace.yaxis ?? 'y').replace('y', 'yaxis') === yKey,
+      )
+      const panelNegative = panelTraces.some((trace) =>
+        (Array.isArray(trace.y) ? trace.y : []).some((v) => typeof v === 'number' && v < 0),
+      )
+      figure.layout[yKey] = qualAxis(existing, {
+        zeroline: panelNegative,
+        ...(panelNegative ? { zerolinecolor: '#000000', zerolinewidth: 1 } : {}),
+        title: {
+          text: relative && yKey === 'yaxis' ? 'Relative Abundance (%)' : titleText || 'Intensity',
+          font: { family: 'Arial, Helvetica, sans-serif', size: 11, color: '#000000' },
+        },
+        tickformat: relative && yKey === 'yaxis' ? '.0f' : '.2e',
+        ...(relative && yKey === 'yaxis' ? { dtick: 20, range: [0, 108] } : {}),
+      })
+    }
+    figure.layout.paper_bgcolor = '#ffffff'
+    figure.layout.plot_bgcolor = '#ffffff'
+    figure.layout.font = { family: 'Arial, Helvetica, sans-serif', size: 11, color: '#000000' }
+    figure.layout.hovermode = 'closest'
+    figure.layout.dragmode = settings.interaction
+    figure.layout.meta = {
+      ...meta,
+      scmm_chromatogram: true,
+      relative_intensity_allowed: relativeAllowed,
+      spectrum_style: 'xcalibur_qual_browser',
+      spectrum_display: { ...settings, relative, base_peak: base },
+    }
+    applyViewport(figure, viewport, freezeViewport)
+    let primaryRange: number[] | undefined
     for (const [key, value] of Object.entries(figure.layout)) {
       if (!/^xaxis\d*$/.test(key)) continue
       const axis = value as Record<string, unknown>
       const title = axis?.title as { text?: string } | string | undefined
       const text = typeof title === 'string' ? title : (title?.text ?? '')
       if (
-        !timeAxis(axis) &&
+        !isTimeAxis(axis) &&
         (text ||
           (!timeReferences.has(key.replace('axis', '')) &&
             !timeReferences.has(String(axis.matches ?? ''))))
@@ -87,28 +289,19 @@ export function spectrumPresentation(
       let low = Infinity,
         high = -Infinity
       for (const trace of axisTraces) {
-        if (typeof trace.hovertemplate === 'string')
-          trace.hovertemplate = trace.hovertemplate.replace(/%\{y(?::[^}]*)?\}/g, '%{y:.1e}')
-        for (const x of spectrumVector(trace.x) ?? []) {
+        for (const x of (Array.isArray(trace.x) ? trace.x : []) as unknown[]) {
           if (typeof x !== 'number' || !Number.isFinite(x)) continue
           low = Math.min(low, x)
           high = Math.max(high, x)
         }
-        const yKey = String(trace.yaxis ?? 'y').replace('y', 'yaxis')
-        figure.layout[yKey] = {
-          ...(figure.layout[yKey] as object),
-          showgrid: false,
-          showline: true,
-          linecolor: '#222',
-          ticks: 'outside',
-          tickformat: '.1e',
-        }
       }
-      const range = viewport[`${key}.range`] as number[] | undefined
-      if (range) {
+      const range = axis.range as number[] | undefined
+      if (range && range.length === 2) {
         low = range[0]!
         high = range[1]!
       }
+      if (key === 'xaxis' && Number.isFinite(low) && Number.isFinite(high))
+        primaryRange = [low, high]
       const ticks = Number.isFinite(low)
         ? Array.from({ length: 6 }, (_, i) => low + ((high - low) * i) / 5)
         : []
@@ -116,21 +309,58 @@ export function spectrumPresentation(
         6,
         Math.max(1, 1 - Math.floor(Math.log10(Math.max((high - low) / 300, 1e-6)))),
       )
-      figure.layout[key] = {
-        ...axis,
-        title: { text: 'RT (min)' },
-        showgrid: false,
-        showline: true,
-        linecolor: '#222',
-        ticks: 'outside',
+      figure.layout[key] = qualAxis(axis, {
+        title: {
+          text: 'RT (min)',
+          font: { family: 'Arial, Helvetica, sans-serif', size: 11, color: '#000000' },
+        },
         tickmode: 'array',
         tickvals: ticks,
         ticktext: ticks.map((x) => (x / 60).toFixed(tickDecimals)),
-      }
-      figure.layout.meta = { ...(figure.layout.meta as object), scmm_chromatogram: true }
-      figure.layout.paper_bgcolor = '#fff'
-      figure.layout.plot_bgcolor = '#fff'
+      })
     }
+    const activeRange =
+      ((figure.layout.xaxis as Record<string, unknown>)?.range as number[] | undefined) ??
+      primaryRange
+    const existingAnnotations = [
+      ...((figure.layout.annotations ?? []) as Record<string, unknown>[]),
+    ]
+    const nl = basePeakAnnotation(meta.intensity_missing === true ? 0 : base)
+    if (nl) existingAnnotations.push(nl)
+    if (settings.labels && peaks.length) {
+      const yRange = (figure.layout.yaxis as { range?: number[] } | undefined)?.range
+      const targetPeaks = peaks.filter(
+        (peak) => withinRange(peak.x, activeRange) && withinRange(peak.y, yRange),
+      )
+      const span =
+        Array.isArray(activeRange) && activeRange.length === 2
+          ? Math.max(activeRange[1]! - activeRange[0]!, Number.EPSILON)
+          : Math.max(
+              targetPeaks.reduce((top, p) => Math.max(top, p.x), -Infinity) -
+                targetPeaks.reduce((bottom, p) => Math.min(bottom, p.x), Infinity),
+              Number.EPSILON,
+            )
+      const selected: typeof peaks = []
+      const distance = span * Math.min(0.15, 62 / Math.max(width, 320))
+      for (const peak of [...targetPeaks].sort((a, b) => b.y - a.y)) {
+        if (selected.length >= 20) break
+        if (selected.some((other) => Math.abs(other.x - peak.x) < distance)) continue
+        selected.push(peak)
+      }
+      existingAnnotations.push(
+        ...selected.map((peak) => ({
+          x: peak.x,
+          y: peak.y,
+          text: (peak.x / 60).toFixed(2),
+          showarrow: false,
+          yshift: 6,
+          font: QUAL_FONT,
+          xanchor: 'center',
+          yanchor: 'bottom',
+        })),
+      )
+    }
+    figure.layout.annotations = existingAnnotations
     return figure
   }
   const decimals = 4
@@ -156,58 +386,94 @@ export function spectrumPresentation(
   const observed = traces.filter(
     (trace) => (trace.meta as Record<string, unknown> | undefined)?.spectrum_role !== 'reference',
   )
-  let base = 0
+  let traceBase = 0
+  let hasNegative = false
+  for (const trace of traces) {
+    const ys = Array.isArray(trace.y) ? trace.y : []
+    for (const y of ys) {
+      if (typeof y === 'number' && Number.isFinite(y)) {
+        if (y < 0) hasNegative = true
+      }
+    }
+  }
   for (const trace of observed)
     for (const y of (Array.isArray(trace.y) ? trace.y : []) as unknown[])
-      if (typeof y === 'number' && Number.isFinite(y)) base = Math.max(base, Math.abs(y))
+      if (typeof y === 'number' && Number.isFinite(y)) traceBase = Math.max(traceBase, Math.abs(y))
+  const nlBase =
+    typeof meta.nl_value === 'number' && Number.isFinite(meta.nl_value) && meta.nl_value > 0
+      ? meta.nl_value
+      : traceBase
+  const base = relative ? nlBase : traceBase
   const factor = relative && base > 0 ? 100 / base : 1
   const originalY = figure.layout.yaxis as Record<string, unknown> | undefined
+  const xAxisKeys = Object.keys(figure.layout).filter((key) => /^xaxis\d*$/.test(key))
+  const yAxisKeys = Object.keys(figure.layout).filter((key) => /^yaxis\d*$/.test(key))
+  if (!xAxisKeys.includes('xaxis')) xAxisKeys.unshift('xaxis')
+  if (!yAxisKeys.includes('yaxis')) yAxisKeys.unshift('yaxis')
+  const styledAxes: Record<string, unknown> = {}
+  for (const key of xAxisKeys) {
+    const existing = figure.layout[key] as Record<string, unknown> | undefined
+    const existingTitle = existing?.title as { text?: string } | string | undefined
+    const titleText = typeof existingTitle === 'string' ? existingTitle : existingTitle?.text
+    styledAxes[key] = qualAxis(existing, {
+      tickformat: '.4f',
+      title: {
+        text: titleText || 'm/z',
+        font: { family: 'Arial, Helvetica, sans-serif', size: 11, color: '#000000' },
+      },
+    })
+  }
+  for (const key of yAxisKeys) {
+    const existing = figure.layout[key] as Record<string, unknown> | undefined
+    const isPrimary = key === 'yaxis'
+    const existingTitle = existing?.title as { text?: string } | string | undefined
+    const titleText = typeof existingTitle === 'string' ? existingTitle : existingTitle?.text
+    styledAxes[key] = qualAxis(existing, {
+      zeroline: hasNegative,
+      ...(hasNegative ? { zerolinecolor: '#000000', zerolinewidth: 1 } : {}),
+      ...(isPrimary
+        ? {
+            title: {
+              text: relative ? 'Relative Abundance (%)' : titleText || 'Intensity',
+              font: { family: 'Arial, Helvetica, sans-serif', size: 11, color: '#000000' },
+            },
+          }
+        : {}),
+      tickformat: relative ? '.0f' : '.2e',
+      ...(relative && !hasNegative ? { dtick: 20 } : {}),
+    })
+  }
   figure.layout = {
     ...figure.layout,
     paper_bgcolor: '#ffffff',
     plot_bgcolor: '#ffffff',
+    font: { family: 'Arial, Helvetica, sans-serif', size: 11, color: '#000000' },
     hovermode: 'closest',
     dragmode: settings.interaction,
-    xaxis: {
-      ...(figure.layout.xaxis as object),
-      showline: true,
-      linecolor: '#222222',
-      linewidth: 1,
-      ticks: 'outside',
-      tickcolor: '#222222',
-      showgrid: false,
-      zeroline: false,
-      tickformat: '.4f',
-      title: { text: 'm/z' },
-    },
-    yaxis: {
-      ...originalY,
-      showline: true,
-      linecolor: '#222222',
-      linewidth: 1,
-      ticks: 'outside',
-      tickcolor: '#222222',
-      showgrid: false,
-      zeroline: false,
-      title: relative
-        ? { text: 'Relative abundance (%)' }
-        : (originalY?.title ?? { text: 'Intensity' }),
-      tickformat: '.1e',
-    },
+    ...styledAxes,
     meta: {
       ...meta,
       scmm_spectrum: true,
-      spectrum_display: { ...settings, relative, base_peak: base },
+      spectrum_style: 'xcalibur_qual_browser',
+      spectrum_display: { ...settings, relative, base_peak: nlBase },
     },
   }
   if (relative && Array.isArray(originalY?.range))
     (figure.layout.yaxis as Record<string, unknown>).range = originalY.range.map(
       (value: unknown) => (typeof value === 'number' ? value * factor : value),
     )
+  else if (relative && !hasNegative && !originalY?.range)
+    (figure.layout.yaxis as Record<string, unknown>).range = [0, 108]
+  else if (relative && hasNegative && !originalY?.range)
+    (figure.layout.yaxis as Record<string, unknown>).range = [-108, 108]
   const labelsProvided = traces.some(
-    (trace) => String(trace.mode).includes('text') && Array.isArray(trace.text),
+    (trace) =>
+      visibleTrace(trace) && String(trace.mode).includes('text') && Array.isArray(trace.text),
   )
-  const peaks: { x: number; y: number }[] = []
+  const panels = new Map<
+    string,
+    { xref: string; yref: string; peaks: { x: number; y: number }[] }
+  >()
   const textLabels: { x: number; y: number; text: string; priority: number; font: unknown }[] = []
   for (const trace of traces) {
     const y = (trace.y ?? []) as unknown[]
@@ -217,9 +483,9 @@ export function spectrumPresentation(
     if (relative && typeof trace.hovertemplate === 'string')
       trace.hovertemplate = trace.hovertemplate.replace(
         /\b(?:Mean )?[Ii]ntensity(?=\s*[:=])/g,
-        'Relative abundance (%)',
+        'Relative Abundance (%)',
       )
-    if (sourceText && String(trace.mode).includes('text')) {
+    if (visibleTrace(trace) && sourceText && String(trace.mode).includes('text')) {
       const role = (trace.meta as Record<string, unknown> | undefined)?.annotation_role
       const priority =
         role === 'selected' || trace.name === 'Selected peak'
@@ -257,11 +523,18 @@ export function spectrumPresentation(
       // Pixel offsets belong to annotations; traces retain their complete peak and hover data.
       trace.mode = String(trace.mode).replace(/\+?text\+?/, '') || 'markers'
     }
-    if (
+    const observedLine =
       String(trace.mode).includes('lines') &&
       (trace.meta as Record<string, unknown> | undefined)?.spectrum_role !== 'reference'
-    ) {
-      trace.line = { color: '#202020', width: 1, ...(trace.line as object) }
+    if (observedLine) {
+      trace.line = { color: '#000000', width: 1, ...(trace.line as object) }
+    }
+    if (observedLine && visibleTrace(trace)) {
+      const xref = String(trace.xaxis ?? 'x')
+      const yref = String(trace.yaxis ?? 'y')
+      const key = `${xref}:${yref}`
+      const panel = panels.get(key) ?? { xref, yref, peaks: [] }
+      panels.set(key, panel)
       for (let index = 0; index < y.length; index++) {
         const v = y[index],
           mass = x[index]
@@ -278,7 +551,7 @@ export function spectrumPresentation(
           after = y[index + 1]
         if ((typeof before === 'number' && before > v) || (typeof after === 'number' && after >= v))
           continue
-        peaks.push({ x: mass, y: v * factor })
+        panel.peaks.push({ x: mass, y: v * factor })
       }
     }
     if (relative)
@@ -306,7 +579,11 @@ export function spectrumPresentation(
           : {}),
       }),
     )
-  applyViewport(figure, viewport)
+  applyViewport(figure, viewport, freezeViewport)
+  const nl = basePeakAnnotation(meta.intensity_missing === true ? 0 : nlBase)
+  const annotations = figure.layout.annotations as Record<string, unknown>[]
+  if (nl) annotations.push(nl)
+  const nlLabelText = nl?.text
   if (textLabels.length) {
     const outsideLegend = legend === 'right'
     const narrow = width < 680
@@ -357,6 +634,10 @@ export function spectrumPresentation(
     const measured = document.createElement('canvas').getContext('2d')
     type LabelBox = { left: number; right: number; top: number; bottom: number }
     const boxes: LabelBox[] = []
+    if (nlLabelText) {
+      const nlWidth = Math.max(70, nlLabelText.length * 7 + 10)
+      boxes.push({ left: Math.max(0, plotWidth - nlWidth), right: plotWidth, top: 0, bottom: 22 })
+    }
     let ordinary = 0
     for (const label of textLabels.sort((a, b) => b.priority - a.priority || b.y - a.y)) {
       if (!label.priority && ordinary >= 30) continue
@@ -409,46 +690,63 @@ export function spectrumPresentation(
       if (!placement) continue
       boxes.push(placement)
       if (!label.priority) ordinary++
+      const displaced =
+        Math.abs(centerX - peakX) > 2 || Math.abs(placement.bottom - (peakY - 10)) > 2
       ;(figure.layout.annotations as Record<string, unknown>[]).push({
         x: label.x,
         y: label.y,
         text: label.text,
-        showarrow: true,
-        arrowhead: 0,
-        arrowwidth: 0.5,
-        arrowcolor: '#9aa1aa',
-        ax: centerX - peakX,
-        ay: placement.bottom - peakY,
-        font: label.font ?? { size: 10 },
+        showarrow: displaced,
+        ...(displaced
+          ? {
+              arrowhead: 0,
+              arrowwidth: 0.5,
+              arrowcolor: '#888888',
+              ax: centerX - peakX,
+              ay: placement.bottom - peakY,
+            }
+          : { yshift: 5 }),
+        font: label.font ?? QUAL_FONT,
         xanchor: 'center',
         yanchor: 'bottom',
       })
     }
   }
-  if (settings.labels && !labelsProvided && peaks.length) {
-    const masses = peaks.map((peak) => peak.x)
-    const span =
-      masses.reduce((top, value) => Math.max(top, value), -Infinity) -
-      masses.reduce((bottom, value) => Math.min(bottom, value), Infinity)
-    const selected: typeof peaks = []
-    const distance = span * Math.min(0.15, 72 / Math.max(width, 320))
-    for (const peak of peaks.sort((a, b) => b.y - a.y)) {
-      if (selected.length >= 35) break
-      if (selected.some((other) => Math.abs(other.x - peak.x) < distance)) continue
-      selected.push(peak)
+  if (settings.labels && !labelsProvided) {
+    const panelWidth = width / Math.max(1, xAxisKeys.length)
+    for (const { xref, yref, peaks } of panels.values()) {
+      const x = figure.layout[xref.replace('x', 'xaxis')] as { range?: number[] } | undefined
+      const y = figure.layout[yref.replace('y', 'yaxis')] as { range?: number[] } | undefined
+      const visible = peaks.filter(({ x: mass, y: intensity }) => {
+        return withinRange(mass, x?.range) && withinRange(intensity, y?.range)
+      })
+      if (!visible.length) continue
+      const span =
+        x?.range?.length === 2
+          ? Math.abs(x.range[1]! - x.range[0]!)
+          : visible.reduce((top, peak) => Math.max(top, peak.x), -Infinity) -
+            visible.reduce((bottom, peak) => Math.min(bottom, peak.x), Infinity)
+      const distance = span * Math.min(0.15, 68 / Math.max(panelWidth, 320))
+      const selected: typeof peaks = []
+      for (const peak of visible.sort((a, b) => b.y - a.y)) {
+        if (selected.length >= 35) break
+        if (selected.some((other) => Math.abs(other.x - peak.x) <= distance)) continue
+        selected.push(peak)
+      }
+      annotations.push(
+        ...selected.map((peak) => ({
+          ...peak,
+          xref,
+          yref,
+          text: peak.x.toFixed(decimals),
+          showarrow: false,
+          yshift: 6,
+          font: QUAL_FONT,
+          xanchor: 'center',
+          yanchor: 'bottom',
+        })),
+      )
     }
-    ;(figure.layout.annotations as Record<string, unknown>[]).push(
-      ...selected.map((peak) => ({
-        x: peak.x,
-        y: peak.y,
-        text: peak.x.toFixed(decimals),
-        showarrow: false,
-        yshift: 9,
-        font: { family: 'Arial, sans-serif', size: 11, color: '#222222' },
-        xanchor: 'center',
-        yanchor: 'bottom',
-      })),
-    )
   }
   return figure
 }

@@ -88,7 +88,7 @@ export function usePlotRenderer({
       const nativeStyle =
         spectrum ||
         (copy.layout.meta as Record<string, unknown> | undefined)?.scmm_chromatogram === true
-      if (!spectrum) applyViewport(copy, viewport.value)
+      if (!nativeStyle) applyViewport(copy, viewport.value)
       const selectedPosition = position.value
       const outside = selectedPosition === 'right'
       const narrow = chartWidth.value < 680
@@ -111,7 +111,7 @@ export function usePlotRenderer({
             ? 'Arial, sans-serif'
             : 'Inter, Microsoft YaHei, system-ui, sans-serif',
           size: nativeStyle ? 12 : 14,
-          color: spectrum ? '#222222' : '#21304a',
+          color: nativeStyle ? '#000000' : '#21304a',
         },
         title: {
           ...(typeof copy.layout.title === 'object'
@@ -137,20 +137,20 @@ export function usePlotRenderer({
           : (copy.layout.meta as Record<string, unknown> | undefined)?.point_kind ===
               'cell_selection'
             ? 'lasso'
-            : spectrum
+            : nativeStyle
               ? spectrumSettings.value.interaction
               : 'zoom',
         selectdirection: props.selectRange ? 'h' : undefined,
         margin: {
           ...((copy.layout.margin ?? {}) as object),
-          l: spectrum ? 65 : 80,
+          l: nativeStyle ? 65 : 80,
           r: inside || below ? 35 : Math.min(260, Math.max(120, chartWidth.value * 0.24)),
-          t: spectrum
+          t: nativeStyle
             ? 40 + (titleText?.match(/<br>/g)?.length ?? 0) * 16
             : narrow && titleText?.includes('<br>')
               ? 100
               : 75,
-          b: below ? 130 : spectrum ? 55 : 70,
+          b: below ? 130 : nativeStyle ? 55 : 70,
         },
       }
       for (const [key, value] of Object.entries(copy.layout)) {
@@ -229,18 +229,23 @@ export function usePlotRenderer({
             if (layout) {
               const next = readViewport(layout)
               const changed = JSON.stringify(viewport.value) !== JSON.stringify(next)
-              if (spectrum && changed)
+              if (nativeStyle && changed)
                 spectrumHistory.value = [...spectrumHistory.value.slice(-19), { ...viewport.value }]
               viewport.value = next
               emit('viewport', viewport.value)
-              if (spectrum && changed) void draw()
+              if (nativeStyle && changed) void draw()
             }
           })
           graph.removeAllListeners?.('plotly_restyle')
           graph.on?.('plotly_restyle', () => {
-            traceVisibility.value = (
+            const visibility = (
               (graph as unknown as { data?: { visible?: boolean | string }[] }).data ?? []
             ).map((t) => t.visible ?? true)
+            const changed = visibility.some(
+              (value, index) => value !== traceVisibility.value[index],
+            )
+            traceVisibility.value = visibility
+            if (nativeStyle && changed) void draw()
           })
           graph.removeAllListeners?.('plotly_click')
           graph.on?.('plotly_click', (data) => {

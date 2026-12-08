@@ -13,6 +13,7 @@ import scMM.plot._engine_trajectory as trajectory_engine
 from scMM.plot.embedding import dimension_reduction
 from scMM.plot.engine import PlotEngine
 from scMM.plot.msplot import plot_ms, plot_spectrum
+from scMM.plot.raw import _peak_preserving_downsample
 
 
 def test_plot_engine_import_defers_single_feature_dependencies() -> None:
@@ -42,6 +43,14 @@ def test_plot_ms_supports_default_frame_range() -> None:
     plt.close(fig)
 
 
+def test_downsample_can_keep_the_strongest_mirrored_peak() -> None:
+    frame = pd.DataFrame({"mz": [100, 101, 102, 103], "intensity": [-100, -1, -2, -20]})
+
+    mirrored = _peak_preserving_downsample(frame, 2, "intensity", absolute=True)
+    assert mirrored.intensity.tolist() == [-100, -20]
+    assert _peak_preserving_downsample(frame, 2, "intensity").intensity.tolist() == [-1, -2]
+
+
 def test_plot_spectrum_validates_empty_range() -> None:
     spectrum = oms.MSSpectrum()
     spectrum.set_peaks((np.array([100.0]), np.array([1.0], dtype=np.float32)))
@@ -67,9 +76,9 @@ def test_plot_spectrum_sorts_normalizes_and_separates_labels() -> None:
     )
 
     np.testing.assert_allclose(ax.lines[0].get_xdata(), [100.0, 101.0, 105.0])
-    np.testing.assert_allclose(ax.lines[0].get_ydata(), [0.2, 1.0, 0.6])
-    assert [text.get_text() for text in ax.texts] == ["101.0", "105.0"]
-    assert ax.get_ylabel() == "Relative Intensity"
+    np.testing.assert_allclose(ax.lines[0].get_ydata(), [20.0, 100.0, 60.0])
+    assert [text.get_text() for text in ax.texts] == ["NL: 5.00E00", "101.0", "105.0"]
+    assert ax.get_ylabel() == "Relative Abundance (%)"
     plt.close(fig)
 
 

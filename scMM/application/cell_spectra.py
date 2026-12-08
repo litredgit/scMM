@@ -72,7 +72,8 @@ def cell_spectra(
                 sample = deepcopy(manager.sample(project, str(row["sample_id"])))
                 snapshots.append((cell, {key: row[key] for key in keys}, sample))
     # Never retain the workspace lock while opening/reading an entire raw file.
-    figure, tables, provenance = go.Figure(), {}, []
+    figure, tables, provenance, raw_max = go.Figure(), {}, [], 0.0
+    trace_colors = ("#000000", "#c00000")
     for index, (cell, record, sample) in enumerate(snapshots):
         if source == "matrix":
             frame, detail = record, sample
@@ -101,6 +102,8 @@ def cell_spectra(
             detail.update(source=source, identity=expected)
         original = frame.copy()
         values = frame.intensity.to_numpy(dtype=float)
+        if values.size:
+            raw_max = max(raw_max, float(np.nanmax(np.abs(values))))
         denominator = (
             float(np.max(np.abs(values)))
             if normalization == "max"
@@ -112,15 +115,18 @@ def cell_spectra(
         if mirror and index == 1:
             display = -display
         shown = frame.assign(intensity=display)
-        shown = _peak_preserving_downsample(shown, 30000, "intensity")
+        shown = _peak_preserving_downsample(shown, 30000, "intensity", absolute=True)
+        line_style = {"color": trace_colors[index % len(trace_colors)], "width": 1}
         if source == "matrix":
             x = np.column_stack([shown.mz, shown.mz, np.full(len(shown), np.nan)]).ravel()
             y = np.column_stack(
                 [np.zeros(len(shown)), shown.intensity, np.full(len(shown), np.nan)]
             ).ravel()
-            figure.add_scatter(x=x, y=y, mode="lines", name=cell)
+            figure.add_scatter(x=x, y=y, mode="lines", name=cell, line=line_style)
         else:
-            figure.add_scatter(x=shown.mz, y=shown.intensity, mode="lines", name=cell)
+            figure.add_scatter(
+                x=shown.mz, y=shown.intensity, mode="lines", name=cell, line=line_style
+            )
         tables[f"{index + 1}_source.csv"] = original.to_csv(index=False)
         tables[f"{index + 1}_display.csv"] = frame.assign(intensity=display).to_csv(index=False)
         provenance.append({"cell": cell, **detail})
@@ -136,6 +142,9 @@ def cell_spectra(
             "hoverformat": ".1e",
         },
         meta={
+            "scmm_spectrum": True,
+            "relative_intensity_allowed": normalization == "raw",
+            **({"nl_value": raw_max} if raw_max > 0 else {}),
             "observation_kind": unit,
             "provenance": provenance,
             "parameters": {
