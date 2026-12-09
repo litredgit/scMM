@@ -9,6 +9,7 @@ import ProjectArtifacts from '../../components/ProjectArtifacts.vue'
 import SaveExplanation from '../../components/SaveExplanation.vue'
 import PlotView from '../../components/PlotView.vue'
 import MethodReport from '../methods/MethodReport.vue'
+import SavedTimeResults from './SavedTimeResults.vue'
 import { useReadScope } from '../../api/readScope'
 const store = useWorkspace(),
   info = ref<AnalysisInfo>()
@@ -44,6 +45,9 @@ watch(
 const artifactRefs = computed(
   () => store.project?.manifest.artifacts as Record<string, string> | undefined,
 )
+const quantitative = computed(
+  () => !!store.project?.dataset?.cells && store.project.dataset.quantitation_available !== false,
+)
 const defaults: Record<string, string> = {
   matrix: 'matrix.csv',
   embedding: 'embedding.csv',
@@ -57,21 +61,32 @@ const defaults: Record<string, string> = {
 const tableExport = computed(
   () => defaults[kind.value]?.endsWith('.csv') || kind.value === 'report_zip',
 )
-const available = computed(() => [
-  { value: 'matrix', label: '当前矩阵 CSV' },
-  { value: 'embedding', label: '嵌入坐标 CSV' },
-  { value: 'qc', label: '细胞 QC CSV' },
-  { value: 'history', label: '处理记录 CSV' },
-  { value: 'quality_pdf', label: '当前数据 QC PDF' },
-  { value: 'report_zip', label: '当前分析报告 ZIP（含 PDF / 完整表）' },
-  ...(info.value?.results ?? [])
-    .filter((n) => n in defaults)
-    .map((n) => ({
-      value: n,
-      label: `${resultTitles[n as keyof typeof resultTitles]} ${n === 'supervised' ? 'JSON' : 'CSV'}`,
-    })),
-  { value: 'snapshot', label: '上次保存快照 H5AD' },
-])
+const available = computed(() =>
+  quantitative.value
+    ? [
+        { value: 'matrix', label: '当前矩阵 CSV' },
+        { value: 'embedding', label: '嵌入坐标 CSV' },
+        { value: 'qc', label: '细胞 QC CSV' },
+        { value: 'history', label: '处理记录 CSV' },
+        { value: 'quality_pdf', label: '当前数据 QC PDF' },
+        { value: 'report_zip', label: '当前分析报告 ZIP（含 PDF / 完整表）' },
+        ...(info.value?.results ?? [])
+          .filter((n) => n in defaults)
+          .map((n) => ({
+            value: n,
+            label: `${resultTitles[n as keyof typeof resultTitles]} ${n === 'supervised' ? 'JSON' : 'CSV'}`,
+          })),
+        { value: 'snapshot', label: '上次保存快照 H5AD' },
+      ]
+    : [{ value: 'snapshot', label: '上次保存快照 H5AD' }],
+)
+watch(
+  quantitative,
+  (value) => {
+    kind.value = value ? 'matrix' : 'snapshot'
+  },
+  { immediate: true },
+)
 const downloadReason = computed(() => {
   if (kind.value === 'embedding' && !info.value?.embeddings.includes(embedding.value))
     return '暂无可用嵌入坐标，请先运行降维或选择有效嵌入。'
@@ -89,13 +104,15 @@ const resultOwners: Record<string, string> = {
   shap: 'supervised',
 }
 const unavailable = computed(() =>
-  Object.entries(resultTitles).filter(([key]) => {
-    const owner = resultOwners[key]
-    return (
-      (!owner || store.configuration?.enabled_plugins.includes(owner)) &&
-      !info.value?.results.includes(key)
-    )
-  }),
+  quantitative.value
+    ? Object.entries(resultTitles).filter(([key]) => {
+        const owner = resultOwners[key]
+        return (
+          (!owner || store.configuration?.enabled_plugins.includes(owner)) &&
+          !info.value?.results.includes(key)
+        )
+      })
+    : [],
 )
 async function refresh() {
   const accept = infoScope.begin()
@@ -118,7 +135,7 @@ async function refresh() {
     .format(new Date())
     .replace(/[-: ]/g, '')
   filename.value = `${store.project.manifest.name.replace(/[^\p{L}\p{N}_-]/gu, '_')}_${time}.h5ad`
-  if (store.project.dataset) {
+  if (quantitative.value) {
     const value = await store.read<AnalysisInfo>('/analysis', undefined, accept)
     if (!accept()) return
     info.value = value
@@ -184,6 +201,9 @@ async function exportH5ad() {
     </div>
     <div v-if="store.project.dataset" class="card">
       <h2>下载与独立导出</h2>
+      <p v-if="!quantitative" class="muted">
+        当前仅有特征表。可保存项目、下载已保存快照或导出特征数据 H5AD。
+      </p>
       <div class="result-export-grid">
         <section aria-label="下载到本机">
           <h3>下载到本机</h3>
@@ -254,7 +274,7 @@ async function exportH5ad() {
             报告注明当前矩阵修订和未保存状态，不代替保存项目，不自动分析。 PDF 是分页摘要；ZIP
             保留完整 QC、历史/参数和已有有效分析表，图形使用各图的论文导出入口。
           </p>
-          <p class="muted">
+          <p v-if="quantitative" class="muted">
             显示格式不降低 CSV
             精度。失效结果不可下载。重载的监督报告只读，SHAP/潜变量需重新训练模型。
           </p>
@@ -299,6 +319,7 @@ async function exportH5ad() {
           </p>
         </section>
       </div>
+      <SavedTimeResults v-if="quantitative" />
       <details v-if="info?.method_reports.length" class="card">
         <summary>插件方法报告</summary>
         <label class="field">
@@ -354,9 +375,11 @@ async function exportH5ad() {
           <dt>当前数据</dt>
           <dd>
             {{
-              store.project.dataset
+              quantitative && store.project.dataset
                 ? `${store.project.dataset.cells} 细胞 × ${store.project.dataset.features} 特征`
-                : '尚未建立当前数据集'
+                : store.project.dataset
+                  ? `${store.project.dataset.features} 个特征 · 独立特征表`
+                  : '尚未建立当前数据集'
             }}
           </dd>
         </div>

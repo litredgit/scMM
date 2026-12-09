@@ -69,11 +69,18 @@ test('analysis panels, precision export and snapshot restore', async ({ page }) 
   expect((await uncolored).ok()).toBe(true)
   await noError(page)
   await analysisModule(page, 'differential', '差异与 Marker')
+  await page.getByLabel('differential_method', { exact: true }).selectOption('ttest')
   await page.getByRole('button', { name: '计算两组差异并绘制火山图', exact: true }).click()
   await expect(page.getByRole('heading', { name: '两组差异分析表', exact: true })).toBeVisible()
   await page.getByRole('checkbox', { name: '选择小提琴特征 f0', exact: true }).check()
   await page.getByRole('button', { name: '绘制小提琴图', exact: true }).click()
+  const marker = page.waitForResponse(
+    (response) =>
+      response.url().endsWith('/analysis/operation') &&
+      response.request().postDataJSON()?.operation === 'markers',
+  )
   await page.getByRole('button', { name: '计算全部簇 Marker', exact: true }).click()
+  expect((await marker).ok()).toBe(true)
   await expect(page.getByRole('heading', { name: '各组标记特征表', exact: true })).toBeVisible()
   await analysisModule(page, 'network', '相关网络')
   await page.getByRole('button', { name: '计算相关网络', exact: true }).click()

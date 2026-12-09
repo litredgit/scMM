@@ -233,7 +233,7 @@ class Cluster(Controls):
 
 class Markers(Controls):
     group_key: str
-    method: Literal["mannwhitney", "welch", "classifier"] = "mannwhitney"
+    method: Literal["mannwhitney", "welch", "ttest", "classifier"] = "mannwhitney"
     layer: str | None = None
     effect_layer: str | None = None
     test_layer: str | None = None

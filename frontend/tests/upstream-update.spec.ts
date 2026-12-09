@@ -39,8 +39,15 @@ test('target correlations, candidate evidence and manual annotation', async ({ p
   await annotations.getByLabel('注释文件', { exact: true }).setInputFiles({
     name: 'manual.csv',
     mimeType: 'text/csv',
-    buffer: Buffer.from('feature_id,name\nf0,人工名称\n'),
+    buffer: Buffer.from('f0,人工名称\nf0,重复名称\n'),
   })
+  await annotations.getByLabel('首行是表头').selectOption({ label: '否' })
+  await annotations.getByLabel(/字段对应/).fill('1=manual_annotation')
+  await annotations.getByLabel('导入表匹配列').fill('0')
+  await annotations.getByText('指定导入行', { exact: true }).click()
+  await annotations.getByLabel('导入行号（可选）').fill('1, 1')
+  await expect(annotations.getByRole('button', { name: '预览匹配' })).toBeDisabled()
+  await annotations.getByLabel('导入行号（可选）').fill('1')
   await annotations.getByRole('button', { name: '预览匹配' }).click()
   await expect(annotations.getByText('匹配 1 · 歧义 0 · 未匹配 7')).toBeVisible()
   await annotations.getByRole('button', { name: '应用注释', exact: true }).click()

@@ -2,6 +2,25 @@ import { finishExport } from './fixtures'
 import { test, expect, navigate } from './fixtures'
 import { createProject, importDataset } from './support/project'
 
+test('stored time results open and download from results independently of computation plugins', async ({
+  page,
+}) => {
+  await importDataset(page, '已有命名时间结果', 'stored-time.h5ad')
+  await page.getByRole('button', { name: '保存项目', exact: true }).click()
+  await expect(page.locator('.save-state').filter({ hasText: /^已保存$/ })).toBeVisible()
+  await navigate(page, '/results')
+  await page.getByText('命名时间结果', { exact: true }).click()
+  await expect(page.getByLabel('选择命名时间结果', { exact: true })).toHaveValue(
+    'stored_trajectory',
+  )
+  await page.getByRole('button', { name: '读取时间结果表', exact: true }).click()
+  await expect(page.getByText(/^windows · 共 /)).toBeVisible()
+  await page.getByRole('button', { name: '下载完整时间结果 ZIP', exact: true }).click()
+  expect((await finishExport(page, 'CSV 导出', '下载归档')).suggestedFilename()).toBe(
+    'scmm-time-result.zip',
+  )
+})
+
 test('desktop analysis keeps core methods visible and follows server plugin selection', async ({
   page,
 }) => {

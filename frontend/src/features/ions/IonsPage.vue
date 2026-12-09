@@ -20,7 +20,15 @@ const comparison = ref(''),
   comparisonMode = ref('independent'),
   sharedFactors = ref('{}')
 const replicateKey = ref('sample_id'),
-  replicateGroup = ref('')
+  replicateGroup = ref(''),
+  replicateLayer = ref(''),
+  replicateStatistic = ref('mean')
+watch(
+  () => [store.project?.path, info.value?.active_branch_id, info.value?.active_layers],
+  () => {
+    if (!info.value?.active_layers?.includes(replicateLayer.value)) replicateLayer.value = ''
+  },
+)
 const importKind = ref('source_l2')
 const mergeViews = ref<string[]>([]),
   mergeAlignments = ref('[]')
@@ -107,6 +115,8 @@ async function replicates() {
       revision: snapshot.revision,
       replicate_key: replicateKey.value,
       group_key: replicateGroup.value || null,
+      layer: replicateLayer.value || null,
+      statistic: replicateStatistic.value,
     },
     isCurrent: () =>
       store.current?.workspace_id === snapshot.workspace_id &&
@@ -300,8 +310,27 @@ function label(view: IonView) {
           <div class="field-grid">
             <label>生物重复字段<input v-model="replicateKey" /></label
             ><label>分组字段（可选）<input v-model="replicateGroup" /></label>
+            <label>
+              重复汇总强度层<select v-model="replicateLayer" :disabled="store.busy">
+                <option value="">当前矩阵</option>
+                <option v-for="layer in info?.active_layers" :key="layer" :value="layer">
+                  {{ layer }}
+                </option>
+              </select>
+            </label>
+            <label>
+              重复汇总统计量<select v-model="replicateStatistic" :disabled="store.busy">
+                <option value="mean">均值</option>
+                <option value="median">中位数</option>
+                <option value="sum">总量</option>
+              </select>
+            </label>
           </div>
-          <button class="download" :disabled="store.busy" @click="safely(replicates)">
+          <button
+            class="download"
+            :disabled="store.busy || !replicateKey.trim() || !store.project?.dataset?.cells"
+            @click="safely(replicates)"
+          >
             下载重复汇总 CSV
           </button>
           <p class="muted">

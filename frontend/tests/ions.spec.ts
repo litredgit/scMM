@@ -35,7 +35,15 @@ test('manual ion review, quantitative views, candidate overlay and complete expo
   page.on('pageerror', (error) => errors.push(error.message))
   await openIons(page, '离子合成贯通')
   await page.getByLabel('离子形式', { exact: true }).selectOption(['[M+H]+', '[M+Na]+'])
+  await page.getByText('离子关系高级参数', { exact: true }).click()
+  await page.getByLabel('最高同位素阶数').fill('2')
+  await page.getByLabel('每样本最少有效细胞数').fill('3')
+  const submitted = page.waitForRequest((request) => request.url().endsWith('/ions/run'))
   await page.getByRole('button', { name: '后台生成候选与解释' }).click()
+  expect((await submitted).postDataJSON().options).toMatchObject({
+    max_isotope_order: 2,
+    min_valid_cells: 3,
+  })
   await expect(page.getByRole('button', { name: '收集结果' })).toBeVisible({ timeout: 20000 })
   await page.reload()
   await page.getByRole('button', { name: '生成离子关系', exact: true }).click()
@@ -77,6 +85,22 @@ test('manual ion review, quantitative views, candidate overlay and complete expo
   await page.getByLabel('审阅理由', { exact: true }).fill('Synthetic fixture; known construction')
   await page.getByRole('button', { name: '接受所列关系与此组解释' }).click()
   await navigate(page, '/ions')
+  await page.getByLabel('重复汇总统计量').selectOption('median')
+  const replicateLayer = page.getByLabel('重复汇总强度层')
+  const firstLayer = await replicateLayer.locator('option').nth(1).getAttribute('value')
+  expect(firstLayer).toBeTruthy()
+  await replicateLayer.selectOption(firstLayer!)
+  await page.getByRole('button', { name: '下载重复汇总 CSV' }).click()
+  const summary = page.waitForResponse((response) => response.url().endsWith('/ions/replicates'))
+  const csv = page.getByRole('dialog', { name: 'CSV 导出', exact: true })
+  await csv.getByRole('button', { name: '预览 CSV', exact: true }).click()
+  const summaryReply = await summary
+  expect(summaryReply.ok()).toBe(true)
+  expect(summaryReply.request().postDataJSON()).toMatchObject({
+    layer: firstLayer,
+    statistic: 'median',
+  })
+  await csv.getByRole('button', { name: '关闭', exact: true }).click()
   await page.getByRole('button', { name: '预览 L1 / L2', exact: true }).click()
   await expect(page.getByText('预览结果与代表离子', { exact: true })).toBeVisible()
   const previewInfo = await read(page, '/ions/info')

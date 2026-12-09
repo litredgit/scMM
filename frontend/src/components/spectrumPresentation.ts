@@ -185,7 +185,7 @@ export function spectrumPresentation(
     )
     for (const trace of traces) {
       if (typeof trace.hovertemplate === 'string') {
-        let template = trace.hovertemplate.replace(/%\{y(?::[^}]*)?\}/g, '%{y:.2e}')
+        let template = trace.hovertemplate.replace(/%\{y(?::[^}]*)?\}/g, '%{y:.1e}')
         if (relative)
           template = template.replace(
             /\b(?:Mean )?[Ii]ntensity(?=\s*[:=])/g,
@@ -254,7 +254,7 @@ export function spectrumPresentation(
           text: relative && yKey === 'yaxis' ? 'Relative Abundance (%)' : titleText || 'Intensity',
           font: { family: 'Arial, Helvetica, sans-serif', size: 11, color: '#000000' },
         },
-        tickformat: relative && yKey === 'yaxis' ? '.0f' : '.2e',
+        tickformat: relative && yKey === 'yaxis' ? '.0f' : '.1e',
         ...(relative && yKey === 'yaxis' ? { dtick: 20, range: [0, 108] } : {}),
       })
     }
@@ -439,7 +439,7 @@ export function spectrumPresentation(
             },
           }
         : {}),
-      tickformat: relative ? '.0f' : '.2e',
+      tickformat: relative ? '.0f' : '.1e',
       ...(relative && !hasNegative ? { dtick: 20 } : {}),
     })
   }

@@ -19,7 +19,20 @@ const content = ref(''),
   alignment = ref('key'),
   ppm = ref(5),
   clear = ref(false),
-  transpose = ref(false)
+  transpose = ref(false),
+  header = ref(true),
+  rowSelection = ref('')
+const rowTokens = computed(() => rowSelection.value.split(/[\s,，]+/).filter(Boolean))
+const rowNumbers = computed(() => rowTokens.value.map(Number))
+const validRows = computed(() => {
+  const rows = rowNumbers.value
+  return (
+    rows.length <= 1000000 &&
+    rowTokens.value.every((token) => /^\d+$/.test(token)) &&
+    rows.every((row) => Number.isSafeInteger(row) && row > 0) &&
+    new Set(rows).size === rows.length
+  )
+})
 const preview = ref<{ table: DataTable; matched: number; ambiguous: number; unmatched: number }>()
 const measured = ref(''),
   library = ref(''),
@@ -80,7 +93,19 @@ watch(
   { immediate: true },
 )
 watch(
-  [content, format, mappingText, sourceKey, targetKey, alignment, ppm, clear, transpose],
+  [
+    content,
+    format,
+    mappingText,
+    sourceKey,
+    targetKey,
+    alignment,
+    ppm,
+    clear,
+    transpose,
+    header,
+    rowSelection,
+  ],
   () => {
     preview.value = undefined
   },
@@ -107,6 +132,7 @@ function annotationOptions() {
     source: sourceId.value,
     content: content.value,
     format: format.value,
+    header: header.value,
     mapping,
     source_key: sourceKey.value,
     target_key: targetKey.value,
@@ -114,9 +140,11 @@ function annotationOptions() {
     ppm: ppm.value,
     clear_unmatched: clear.value,
     transpose: transpose.value,
+    row_positions: rowNumbers.value.length ? rowNumbers.value.map((row) => row - 1) : null,
   }
 }
 async function annotate(apply = false) {
+  if (!validRows.value) return
   const value = await store.command<typeof preview.value>(
     `/analysis/annotations/${apply ? 'apply' : 'preview'}`,
     annotationOptions(),
@@ -162,6 +190,8 @@ useViewState('annotation_evidence', {
   ppm,
   clear,
   transpose,
+  header,
+  rowSelection,
   measuredFormat,
   libraryFormat,
   pool,
@@ -198,6 +228,12 @@ useViewState('annotation_evidence', {
             <option value="tsv">TSV</option>
           </select></label
         >
+        <label>
+          首行是表头<select v-model="header" :disabled="store.busy">
+            <option :value="true">是</option>
+            <option :value="false">否</option>
+          </select>
+        </label>
         <label
           >表格方向<select v-model="transpose" :disabled="store.busy">
             <option :value="false">每行一个特征</option>
@@ -238,12 +274,28 @@ useViewState('annotation_evidence', {
           </select></label
         >
       </div>
+      <details>
+        <summary>指定导入行</summary>
+        <label>
+          导入行号（可选）
+          <input v-model="rowSelection" placeholder="例如 1, 3, 5" :disabled="store.busy" />
+        </label>
+        <p class="muted">
+          从解析或转置后的首个数据行计为第 1 行。留空使用全部行。 无表头且不转置时，列名按 0、1、2
+          编号。
+        </p>
+        <p v-if="!validRows" role="status">请输入不重复的正整数行号，以逗号或空格分隔。</p>
+      </details>
       <div class="actions">
-        <button class="preview" :disabled="store.busy || !content" @click="annotate()">
+        <button
+          class="preview"
+          :disabled="store.busy || !content || !validRows"
+          @click="annotate()"
+        >
           预览匹配</button
         ><button
           class="primary"
-          :disabled="store.busy || !preview || !!preview.ambiguous"
+          :disabled="store.busy || !validRows || !preview || !!preview.ambiguous"
           @click="annotate(true)"
         >
           应用注释

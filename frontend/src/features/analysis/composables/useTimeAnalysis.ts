@@ -5,7 +5,12 @@ import { useViewState } from '../../../api/viewState'
 import type { Figure, DataTable } from '../../../api/types'
 import { useAnalysisContext } from './useAnalysisContext'
 
-type TimeResult = { key: string; kind: string; valid: boolean; parameters: Record<string, unknown> }
+export type TimeResult = {
+  key: string
+  kind: string
+  valid: boolean
+  parameters: Record<string, unknown>
+}
 type TimeInfo = {
   results: TimeResult[]
   observations: string[]
@@ -17,7 +22,7 @@ type TimeInfo = {
   total_cells: number
   saved_plot_key?: string
 }
-type ResultView = {
+export type TimeResultView = {
   key: string
   kind: string
   parameters: Record<string, unknown>
@@ -27,7 +32,7 @@ type ResultView = {
 export function useTimeAnalysis() {
   const { store, timeAnalysis: form, refreshAnalysis, selectedFeatures } = useAnalysisContext()
   const info = ref<TimeInfo>()
-  const result = shallowRef<ResultView>()
+  const result = shallowRef<TimeResultView>()
   const figure = shallowRef<Figure>()
   const search = ref('')
   const readError = ref('')
@@ -187,7 +192,7 @@ export function useTimeAnalysis() {
         if (!value) return
         committed = true
         form.selected_result = value.key
-        const view = await api.read<ResultView>(
+        const view = await api.read<TimeResultView>(
           `/analysis/time/result?key=${encodeURIComponent(value.key)}`,
         )
         if (api.isCurrent?.() === false) return
@@ -206,7 +211,7 @@ export function useTimeAnalysis() {
   async function readResult() {
     const key = form.selected_result
     await store.analysisTransaction(async (api) => {
-      const value = await api.read<ResultView>(
+      const value = await api.read<TimeResultView>(
         `/analysis/time/result?key=${encodeURIComponent(key)}`,
       )
       if (api.isCurrent?.() !== false && key === form.selected_result) result.value = value

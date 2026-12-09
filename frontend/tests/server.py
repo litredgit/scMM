@@ -93,6 +93,21 @@ def main():
             var=pd.DataFrame({"mz": np.arange(150.0, 156.0)}, index=[f"f{i}" for i in range(6)]),
         )
         time_data.write_h5ad(results / "time.h5ad")
+        from scMM.application.time_analysis import trajectory
+
+        time_data.obsm["X_fixture"] = time_data.X[:, :2].copy()
+        trajectory(
+            time_data,
+            key="stored_trajectory",
+            coordinate_key="X_fixture",
+            time_key="time",
+            time_kind="normalized_time",
+            unit="unitless",
+            window_size=8,
+            step_size=5,
+            min_cells_per_window=3,
+        )
+        time_data.write_h5ad(results / "stored-time.h5ad")
         merge_left = AnnData(
             np.array([[1.123456789012345, 2.0], [3.0, 4.0]]),
             obs=pd.DataFrame(

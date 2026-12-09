@@ -96,6 +96,9 @@ class IonWorkflow:
                 "initialized": True,
                 "catalog_revision": state["revision"],
                 "active_branch_id": state["active_branch_id"],
+                "active_layers": list(project.workspace.data.layers)
+                if project.workspace.data is not None
+                else [],
                 "roots": [
                     {"id": key, **entry["metadata"]} for key, entry in state["roots"].items()
                 ],

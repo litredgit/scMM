@@ -47,7 +47,17 @@ async function command(action: string, body: Record<string, unknown> = {}) {
   return result
 }
 const resolution = ref<number>(),
-  formulaHypotheses = ref('[]')
+  formulaHypotheses = ref('[]'),
+  maxIsotopeOrder = ref(3),
+  minValidCells = ref(20)
+const validEvidenceLimits = computed(
+  () =>
+    Number.isInteger(maxIsotopeOrder.value) &&
+    maxIsotopeOrder.value >= 1 &&
+    maxIsotopeOrder.value <= 10 &&
+    Number.isInteger(minValidCells.value) &&
+    minValidCells.value >= 2,
+)
 const groupId = ref(''),
   hypothesisId = ref(''),
   relationIds = ref(''),
@@ -141,6 +151,8 @@ async function run() {
       polarity: polarity.value,
       ppm: ppm.value,
       species: species.value,
+      max_isotope_order: maxIsotopeOrder.value,
+      min_valid_cells: minValidCells.value,
       resolution_200: resolution.value ?? null,
       formula_hypotheses: JSON.parse(formulaHypotheses.value),
     },
@@ -308,7 +320,38 @@ async function reviewOverlay(decision: string) {
               /><textarea v-model="formulaHypotheses" rows="3" />
             </label>
           </details>
-          <button class="primary" :disabled="store.busy || !root" @click="safely(run)">
+          <details>
+            <summary>离子关系高级参数</summary>
+            <div class="field-grid">
+              <label>
+                最高同位素阶数<input
+                  v-model.number="maxIsotopeOrder"
+                  type="number"
+                  min="1"
+                  max="10"
+                  step="1"
+                  :disabled="store.busy"
+                />
+              </label>
+              <label>
+                每样本最少有效细胞数<input
+                  v-model.number="minValidCells"
+                  type="number"
+                  min="2"
+                  step="1"
+                  :disabled="store.busy"
+                />
+              </label>
+            </div>
+            <p v-if="!validEvidenceLimits" role="status">
+              最高同位素阶数须为 1–10 的整数，有效细胞数须为至少 2 的整数。
+            </p>
+          </details>
+          <button
+            class="primary"
+            :disabled="store.busy || !root || !validEvidenceLimits"
+            @click="safely(run)"
+          >
             后台生成候选与解释
           </button>
           <p class="muted">

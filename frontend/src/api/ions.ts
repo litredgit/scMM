@@ -21,6 +21,7 @@ export type IonInfo = {
   initialized: boolean
   catalog_revision: number
   active_branch_id: string | null
+  active_layers?: string[]
   roots: { id: string }[]
   views: IonView[]
   branches: IonBranch[]
