@@ -4,6 +4,7 @@
 import json
 from copy import deepcopy
 from dataclasses import asdict
+from pathlib import Path
 from uuid import uuid4
 
 import pandas as pd
@@ -22,6 +23,7 @@ from .processing import ProcessingParameters
 from .project_batch import (
     batches,
     preflight,
+    prepared_profiles,
     read_batch,
     reviewed_dataset,
     stop_after_current,
@@ -335,23 +337,40 @@ class RawWorkflow:
                 else None
             )
 
-    def start_preview(self, identity, revision, sample_id, parameters):
+    def start_preview(
+        self,
+        identity,
+        revision,
+        sample_id,
+        parameters,
+        *,
+        prepared_path=None,
+        excluded=None,
+        max_zero_frac=None,
+    ):
         with self.access(identity, operation="preview") as workspace:
             workspace.check(revision)
             project = workspace.require_project()
             if workspace.preview_job and not workspace.preview_job["future"].done():
                 raise ValueError("已有细胞预览正在运行。")
             sample = self.sample(project, sample_id)
-            if not workspace.raw or workspace.raw["sample_id"] != sample_id:
+            if not prepared_path and (not workspace.raw or workspace.raw["sample_id"] != sample_id):
                 raise ValueError("请先打开当前样本。")
-            values = validated_parameters(parameters, self.plugins)
+            if not prepared_path and (parameters is None or excluded or max_zero_frac is not None):
+                raise ValueError("请提供预览参数或选择已生成的叠加谱。")
+            values = (
+                validated_parameters(parameters, self.plugins) if parameters is not None else None
+            )
             selected = (
                 project.samples
                 if project.manifest["feature_strategy"] in {"shared", "list"}
                 else [sample]
             )
             inputs = {s["path"]: self.raw_identity(s) for s in selected if not s.get("result_only")}
-            if inputs.get(sample["path"]) != workspace.raw["preview"].open_identity:
+            if (
+                not prepared_path
+                and inputs.get(sample["path"]) != workspace.raw["preview"].open_identity
+            ):
                 raise ValueError("原始文件已改变，请重新打开。")
             request = {
                 "project_folder": str(project.folder),
@@ -361,6 +380,32 @@ class RawWorkflow:
                 "roots": [(r.label, str(r.path)) for r in self.storage.roots],
                 "inputs": inputs,
             }
+            if prepared_path:
+                from .web_projects import project_candidate
+
+                candidate = project_candidate(project)
+                initialize_ranges(candidate, RawPreviewService(self.storage))
+                batch = preflight(candidate, self.storage, plugin_registry=self.plugins)
+                for row in batch["samples"]:
+                    row["input_identity"] = self.raw_identity(row)
+                selected = next(row for row in batch["samples"] if row["id"] == sample_id)
+                if values is not None:
+                    selected["parameters"] = values
+                values = {**selected["parameters"]}
+                if max_zero_frac is not None:
+                    values["max_zero_frac"] = max_zero_frac
+                scope = sample_id if batch["feature_strategy"] == "independent" else ""
+                spectra = prepared_profiles(candidate, batch, prepared_path, excluded or {})
+                if scope not in spectra:
+                    raise ValueError("当前样本没有准备好的特征。")
+                filename = f"{scope}-spectrum.npz" if scope else "spectrum.npz"
+                request.update(
+                    manifest=deepcopy(candidate.manifest),
+                    parameters=values,
+                    prepared_profile=str(Path(prepared_path).with_name(filename)),
+                    prepared_checksum=spectra[scope],
+                    excluded=(excluded or {}).get(scope, []),
+                )
             if project.manifest["feature_strategy"] == "list":
                 request["mz_list"] = deepcopy(mz_lists.snapshot(project))
             if values.get("method_plugins"):
@@ -437,7 +482,13 @@ class RawWorkflow:
             ):
                 raise ValueError("原始文件已改变，请重新预览。")
             detection = result["detection"]
-            figure = figure_view(cell_detection_figure(detection))
+            plot = cell_detection_figure(detection)
+            plot.layout.meta.update(
+                sample_id=job["sample_id"],
+                preview_artifact=result["artifact"],
+                input_identity=job["inputs"][self.sample(project, job["sample_id"])["path"]],
+            )
+            figure = figure_view(plot)
             for sample in project.samples:
                 sample.update(result["ranges"].get(sample["id"], {}))
             self.sample(project, job["sample_id"])["preview"] = {
@@ -447,7 +498,8 @@ class RawWorkflow:
             }
             project.dirty = True
             workspace.revision += 1
-            workspace.raw["frames"]["cells"] = detection.traces
+            if workspace.raw and workspace.raw["sample_id"] == job["sample_id"]:
+                workspace.raw["frames"]["cells"] = detection.traces
             workspace.preview_job = None
             return {
                 "workspace": self.view(workspace),
@@ -528,7 +580,11 @@ class RawWorkflow:
             workspace.check(revision)
             project = workspace.require_project()
             path = self.batch_path(project, path)
-            _, _, targets, _, checksum = batch_profile(path, read_batch(path), sample_id)
+            state = read_batch(path)
+            _, _, targets, _, checksum = batch_profile(path, state, sample_id)
+            if not len(targets) and sample_id is not None and state.get("spectrum_sha256"):
+                sample_id = None
+                _, _, targets, _, checksum = batch_profile(path, state, None)
             value = mz_lists.add(
                 project,
                 name,
@@ -550,7 +606,17 @@ class RawWorkflow:
             raise ValueError("批次不属于当前项目。")
         return match
 
-    def start_extraction(self, identity, revision, retry_path=None):
+    def start_extraction(
+        self,
+        identity,
+        revision,
+        retry_path=None,
+        *,
+        prepare_only=False,
+        prepared_path=None,
+        excluded=None,
+        max_zero_frac=None,
+    ):
         from .web_projects import project_candidate
 
         with self.access(identity, operation="extract") as workspace:
@@ -558,27 +624,44 @@ class RawWorkflow:
             candidate = project_candidate(workspace.require_project())
             self.require_snr(candidate)
             initialize_ranges(candidate, RawPreviewService(self.storage))
-            preflight(candidate, self.storage, plugin_registry=self.plugins)
-            if retry_path:
-                self.batch_path(candidate, retry_path)
-            if any(read_batch(p)["status"] in {"queued", "running"} for p in batches(candidate)):
-                raise ValueError("当前项目已有运行中的提取批次。")
-            # Save is an explicit part of starting extraction. If process creation fails,
-            # keep the now-saved project and revision in sync with disk.
-            self.store.save(candidate)
-            workspace.project = candidate
-            workspace.revision += 1
+            saved = False
+
+            def save_inputs():
+                nonlocal saved
+                if not prepare_only:
+                    self.store.save(candidate)
+                    workspace.project = candidate
+                    workspace.revision += 1
+                    saved = True
+
             try:
                 path = submit(
-                    candidate, self.storage, retry_path=retry_path, plugin_registry=self.plugins
+                    candidate,
+                    self.storage,
+                    retry_path=retry_path,
+                    plugin_registry=self.plugins,
+                    save_inputs=save_inputs,
+                    **(
+                        {
+                            "prepare_only": prepare_only,
+                            "prepared_path": prepared_path,
+                            "excluded": excluded,
+                            "max_zero_frac": max_zero_frac,
+                        }
+                        if prepare_only or prepared_path or excluded or max_zero_frac is not None
+                        else {}
+                    ),
                 )
                 with workspace.ai_lock:
                     workspace.ai_batches = (*workspace.ai_batches, path)
             except Exception as exc:
+                if not saved and isinstance(exc, ValueError):
+                    raise
                 from .workspace_state import WorkspaceError
 
                 raise WorkspaceError(
-                    f"输入配置已保存，但批次未启动：{exc}", code="extraction_not_started"
+                    f"输入配置已保存，但批次未启动：{exc}" if saved else f"批次未启动：{exc}",
+                    code="extraction_not_started",
                 ) from exc
             return {"workspace": self.view(workspace), "value": {"path": str(path)}}
 
@@ -587,6 +670,62 @@ class RawWorkflow:
             stop_after_current(self.batch_path(workspace.project, path))
 
         return self.mutate(identity, revision, action)
+
+    def recorded_cell_windows(self, identity, revision, sample_id, input_identity):
+        from scMM.plot.raw import cell_window_records
+
+        from .preview_cache import load_detection, reusable_preview
+        from .projects import child_path
+
+        with self.access(identity) as workspace:
+            workspace.check(revision)
+            project = workspace.require_project()
+            sample = self.sample(project, sample_id)
+            for path in batches(project):
+                state = read_batch(path)
+                row = next(
+                    (
+                        row
+                        for row in state["samples"]
+                        if row["id"] == sample_id
+                        and row["status"] == "succeeded"
+                        and row.get("detection_directory")
+                    ),
+                    None,
+                )
+                if row is None:
+                    continue
+                request = json.loads(path.with_name("request.json").read_text(encoding="utf-8"))
+                if not any(
+                    item["id"] == sample_id and item.get("input_identity") == input_identity
+                    for item in request["samples"]
+                ):
+                    continue
+                folder = child_path(path.parent, row["detection_directory"])
+                return {
+                    "sample_id": sample_id,
+                    "batch_path": str(path),
+                    "created_at": state["created_at"],
+                    "cell_windows": cell_window_records(load_detection(folder / "data.h5ad")),
+                }
+            preview = sample.get("preview", {})
+            if preview.get("artifact"):
+                folder = child_path(project.folder, preview["artifact"])
+                if (folder / "identity.json").is_file():
+                    metadata = json.loads((folder / "identity.json").read_text(encoding="utf-8"))
+                    if metadata.get("file") == input_identity:
+                        output = reusable_preview(
+                            project.folder,
+                            {**sample, "parameters": preview["parameters"]},
+                            mz_list=metadata.get("mz_list"),
+                        )
+                        if output:
+                            return {
+                                "sample_id": sample_id,
+                                "preview_artifact": preview["artifact"],
+                                "cell_windows": cell_window_records(load_detection(output)),
+                            }
+            return {"sample_id": sample_id, "cell_windows": []}
 
     def batch_signal(self, identity, revision, path, sample_id):
         from .preview_cache import load_detection
@@ -610,12 +749,16 @@ class RawWorkflow:
             detection = load_detection(folder / "data.h5ad")
             request = json.loads((path.parent / "request.json").read_text(encoding="utf-8"))
             source = next(item for item in request["samples"] if item["id"] == sample_id)
+            parameters = {**source["parameters"]}
+            if request.get("max_zero_override") is not None:
+                parameters["max_zero_frac"] = request["max_zero_override"]
             figure = cell_detection_figure(detection)
             figure.update_layout(
                 meta={
                     **figure.layout.meta,
                     "sample_id": sample_id,
-                    "parameters": source["parameters"],
+                    "batch_path": str(path),
+                    "parameters": parameters,
                     "input_identity": source.get("input_identity"),
                 }
             )
@@ -624,7 +767,7 @@ class RawWorkflow:
                 "value": {
                     "figure": figure_view(figure),
                     "table": table_view(detection.traces),
-                    "parameters": source["parameters"],
+                    "parameters": parameters,
                     "cell_count": detection.cell_count,
                 },
             }

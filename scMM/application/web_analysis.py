@@ -286,6 +286,11 @@ class AnalysisWorkflow:
             from .annotation_sources import analysis_annotations
 
             names, _ = analysis_annotations(workspace.require_project(), data)
+            aliases, _ = (
+                analysis_annotations(workspace.require_project(), data, original_names=True)
+                if query
+                else ({}, None)
+            )
             display_names = data.var.get("display_name")
             rows = []
             for j in order:
@@ -298,7 +303,10 @@ class AnalysisWorkflow:
                         label += f" · {display}"
                 if names.get(name):
                     label += " · " + " / ".join(sorted(names[name]))
-                if query.casefold() in f"{label} {mz}".casefold():
+                if (
+                    query.casefold()
+                    in f"{label} {mz} {' '.join(sorted(aliases.get(name, ())))}".casefold()
+                ):
                     rows.append({"value": name, "label": label})
             return {"total": len(rows), "rows": rows[offset : offset + limit]}
 

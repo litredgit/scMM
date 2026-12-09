@@ -8,6 +8,7 @@ import { useWorkspace } from '../../stores/workspace'
 import type { AnnotationSource, Figure } from '../../api/types'
 import { ms2Label, type AnnotationSpectrum } from '../preprocess/lipids'
 import type { ReviewTarget } from './useAnnotationSource'
+import FeatureCells from './FeatureCells.vue'
 
 type Peak = Pick<AnnotationSpectrum['peaks'][number], 'feature_id' | 'mz' | 'intensity'>
 type OverlayPeak = Omit<AnnotationSpectrum['peaks'][number], 'mz' | 'intensity'>
@@ -21,6 +22,8 @@ type Axis = Pick<
 > & {
   peaks: Peak[]
   source_identity: string
+  profile?: { x: number[]; y: number[]; base_peak: number; digest: string }
+  profile_note?: string
 }
 type Overlay = Pick<
   AnnotationSpectrum,
@@ -48,6 +51,16 @@ const emit = defineEmits<{
 }>()
 const store = useWorkspace()
 const sample = ref('')
+const showProfile = ref(true)
+const showCells = ref(false)
+const cellsAvailable = computed(
+  () => props.source.quantitation_available && props.source.observation_kind === 'cell',
+)
+watch([cellsAvailable, () => props.source.identity], () => {
+  showCells.value = false
+})
+const peakOrder = ref('intensity')
+const labelFilter = ref('all')
 const labelMode = ref<'both' | 'name' | 'mz'>('both')
 const showMS2 = ref(true)
 const full = ref(false)
@@ -85,6 +98,7 @@ const axisKey = () => [
   store.project?.path,
   props.source.identity,
   sample.value,
+  showProfile.value,
 ]
 const overlayKey = () => [...axisKey(), props.version, props.grouping, store.current?.revision]
 const axisReads = useReadScope(axisKey, () => void loadAxis())
@@ -100,7 +114,12 @@ async function loadAxis() {
     const response = await request<Axis>('/workspace/lipids/spectrum/axis', {
       method: 'POST',
       workspace: current.workspace_id,
-      body: { revision: current.revision, source: props.source.id, sample: sample.value },
+      body: {
+        revision: current.revision,
+        source: props.source.id,
+        sample: sample.value,
+        profile: showProfile.value,
+      },
     })
     if (accept() && response.source_identity === props.source.identity) axis.value = response
   } catch (cause) {
@@ -183,13 +202,34 @@ const peakLabels = computed(
 )
 const peaks = computed(() => axis.value?.peaks ?? [])
 const byId = computed(() => new Map(peaks.value.map((peak) => [peak.feature_id, peak])))
+function comparePeaks(a: Peak, b: Peak) {
+  return (
+    (peakOrder.value === 'intensity'
+      ? (b.intensity ?? -Infinity) - (a.intensity ?? -Infinity)
+      : 0) ||
+    a.mz - b.mz ||
+    a.feature_id.localeCompare(b.feature_id)
+  )
+}
 const byMass = computed(() => [...peaks.value].sort((a, b) => a.mz - b.mz))
 const selected = computed(() => byId.value.get(props.featureId))
 const selectedLabel = computed(() => peakLabels.value.get(props.featureId))
 const selectedRelations = computed(() => {
   const groups = new Map<string, AnnotationSpectrum['relations']>()
-  for (const row of activeOverlay.value?.relations ?? []) {
-    if (!selected.value || ![row.source, row.target].includes(props.featureId)) continue
+  const relations = activeOverlay.value?.relations ?? []
+  const direct = relations.filter((row) => [row.source, row.target].includes(props.featureId))
+  const adductCandidates = new Set(
+    direct
+      .filter((row) => row.type === 'adduct' && row.review !== 'rejected')
+      .flatMap((row) => row.candidate_ids),
+  )
+  for (const row of relations) {
+    if (
+      !selected.value ||
+      (![row.source, row.target].includes(props.featureId) &&
+        !(row.type === 'isotope' && row.candidate_ids.some((id) => adductCandidates.has(id))))
+    )
+      continue
     const id = row.shared_review || row.id
     const rows = groups.get(id) ?? []
     rows.push(row)
@@ -200,6 +240,13 @@ const selectedRelations = computed(() => {
     evidence: rows,
   }))
 })
+const reviewRelations = computed(() =>
+  [...selectedRelations.value].sort((a, b) => {
+    const left = byId.value.get(a.source === props.featureId ? a.target : a.source)
+    const right = byId.value.get(b.source === props.featureId ? b.target : b.source)
+    return left && right ? comparePeaks(left, right) : Number(!!right) - Number(!!left)
+  }),
+)
 const selectedRoles = computed(() => {
   const roles = new Map<string, 'selected' | 'isotope' | 'adduct' | 'group_member'>()
   if (props.group) {
@@ -209,7 +256,10 @@ const selectedRoles = computed(() => {
   }
   if (!selected.value) return roles
   for (const row of selectedRelations.value) {
-    if (row.review !== 'rejected') {
+    if (
+      row.review !== 'rejected' &&
+      (row.type !== 'isotope' || row.review === 'accepted' || row.matched !== false)
+    ) {
       const id = row.source === props.featureId ? row.target : row.source
       if (row.type === 'isotope' || row.type === 'adduct') roles.set(id, row.type)
     }
@@ -219,25 +269,46 @@ const selectedRoles = computed(() => {
 })
 const filtered = computed(() => {
   const text = query.value.trim().toLocaleLowerCase()
-  return peaks.value.filter((peak) => {
-    const label = peakLabels.value.get(peak.feature_id)
-    const matches = [
-      peak.feature_id,
-      String(peak.mz),
-      peak.mz.toFixed(4),
-      label?.label,
-      ...(label?.candidate_names ?? []),
-      activeOverlay.value?.external_names?.[peak.feature_id],
-    ].some((value) => value?.toLocaleLowerCase().includes(text))
-    return (
-      matches &&
-      (!reviewFilter.value ||
-        (reviewFilter.value === 'ambiguous' && (label?.candidate_count ?? 0) > 1) ||
-        (reviewFilter.value === 'reviewed' && label?.reviewed) ||
-        (reviewFilter.value === 'pending' && !label?.reviewed))
-    )
-  })
+  return peaks.value
+    .filter((peak) => {
+      const label = peakLabels.value.get(peak.feature_id)
+      const matches = [
+        peak.feature_id,
+        String(peak.mz),
+        peak.mz.toFixed(4),
+        label?.label,
+        ...(label?.candidate_names ?? []),
+        activeOverlay.value?.external_names?.[peak.feature_id],
+      ].some((value) => value?.toLocaleLowerCase().includes(text))
+      return (
+        matches &&
+        (!reviewFilter.value ||
+          (reviewFilter.value === 'ambiguous' && (label?.candidate_count ?? 0) > 1) ||
+          reviewFilter.value === (label?.review_state ?? 'pending'))
+      )
+    })
+    .sort(comparePeaks)
 })
+const nextPending = computed(() => {
+  const index = filtered.value.findIndex((peak) => peak.feature_id === props.featureId)
+  return [...filtered.value.slice(index + 1), ...filtered.value.slice(0, Math.max(index, 0))].find(
+    (peak) => (peakLabels.value.get(peak.feature_id)?.review_state ?? 'pending') === 'pending',
+  )
+})
+const cellChoices = computed(() =>
+  [...selectedRoles.value.keys()]
+    .map((id) => byId.value.get(id))
+    .filter((peak): peak is Peak => !!peak)
+    .sort(comparePeaks)
+    .map((peak) => ({
+      id: peak.feature_id,
+      mz: peak.mz,
+      text:
+        (peakLabels.value.get(peak.feature_id)?.label || peak.feature_id) +
+        ' · ' +
+        peak.mz.toFixed(5),
+    })),
+)
 const displayed = computed(() =>
   filtered.value.slice(peakPage.value * pageSize, (peakPage.value + 1) * pageSize),
 )
@@ -250,17 +321,32 @@ const outside = computed(
 watch([filtered, () => props.featureId], () => {
   const index = filtered.value.findIndex((peak) => peak.feature_id === props.featureId)
   if (index >= 0) peakPage.value = Math.floor(index / pageSize)
+  else
+    peakPage.value = Math.min(
+      peakPage.value,
+      Math.max(0, Math.ceil(filtered.value.length / pageSize) - 1),
+    )
 })
 function select(id: string) {
   overlaps.value = []
   emit('select', id)
 }
-function pointClick(event: { points: { customdata?: unknown }[]; xUnitsPerPixel?: number }) {
+function pointClick(event: {
+  points: { customdata?: unknown; x?: number }[]
+  xUnitsPerPixel?: number
+}) {
   const custom = event.points.find((point) => Array.isArray(point.customdata))?.customdata
-  if (!Array.isArray(custom) || custom[3] !== axis.value?.source_identity) return
-  const peak = byId.value.get(String(custom[0]))
-  if (!peak) return
+  if (Array.isArray(custom) && custom[3] !== axis.value?.source_identity) return
   const tolerance = Math.abs(event.xUnitsPerPixel ?? 0)
+  const x = event.points[0]?.x
+  const peak = Array.isArray(custom)
+    ? byId.value.get(String(custom[0]))
+    : axis.value?.profile && x !== undefined
+      ? byMass.value
+          .filter((item) => Math.abs(item.mz - x) <= tolerance * 5)
+          .sort((a, b) => Math.abs(a.mz - x) - Math.abs(b.mz - x))[0]
+      : undefined
+  if (!peak) return
   const hits = byMass.value.filter((item) => Math.abs(item.mz - peak.mz) <= tolerance)
   if (hits.length > 1) overlaps.value = hits
   else select(peak.feature_id)
@@ -315,6 +401,16 @@ const figure = computed<Figure | undefined>(() => {
   const data = axis.value
   if (!data) return
   const traces: Record<string, unknown>[] = []
+  if (data.profile)
+    traces.push({
+      type: 'scattergl',
+      mode: 'lines',
+      x: data.profile.x,
+      y: data.profile.y,
+      name: 'Summed MS1 spectrum',
+      line: { color: '#000000', width: 1 },
+      meta: { spectrum_role: 'observed' },
+    })
   const localCenter =
     (props.group?.members?.length ? byId.value.get(props.group.members[0]!) : selected.value) ??
     byMass.value[0]
@@ -329,7 +425,7 @@ const figure = computed<Figure | undefined>(() => {
       (peak) => (selectedRoles.value.get(peak.feature_id) ?? 'unrelated') === role,
     )
     if (!items.length) continue
-    if (!data.intensity_missing)
+    if (!data.intensity_missing && !data.profile)
       traces.push({
         type: 'scattergl',
         mode: 'lines',
@@ -343,6 +439,11 @@ const figure = computed<Figure | undefined>(() => {
       })
     const visibleText = (peak: Peak) => {
       const detail = peakLabels.value.get(peak.feature_id)
+      if (
+        labelFilter.value === 'none' ||
+        (labelFilter.value !== 'all' && labelFilter.value !== (detail?.review_state ?? 'pending'))
+      )
+        return ''
       if (role === 'unrelated' && items.length > 100 && !detail?.label) return ''
       if (role === 'unrelated' && full.value && items.length > 100) return ''
       return [
@@ -358,7 +459,7 @@ const figure = computed<Figure | undefined>(() => {
       mode: 'markers+text',
       name: roleNames[role],
       x: items.map((peak) => peak.mz),
-      y: items.map((peak) => peak.intensity ?? 0),
+      y: items.map((peak) => (data.profile ? peak.intensity : (peak.intensity ?? 0))),
       customdata: items.map((peak) => {
         const detail = peakLabels.value.get(peak.feature_id)
         return [
@@ -384,7 +485,13 @@ const figure = computed<Figure | undefined>(() => {
   return {
     data: traces,
     layout: {
-      title: { text: full.value ? 'Full feature spectrum' : 'Local feature spectrum' },
+      title: {
+        text: data.profile
+          ? 'Summed MS1 spectrum'
+          : full.value
+            ? 'Full feature spectrum'
+            : 'Local feature spectrum',
+      },
       xaxis: {
         title: { text: 'm/z' },
         showline: true,
@@ -404,12 +511,13 @@ const figure = computed<Figure | undefined>(() => {
       meta: {
         scmm_spectrum: true,
         spectrum_kind: data.spectrum_kind,
+        nl_value: data.profile?.base_peak,
         intensity_missing: data.intensity_missing,
         relative_intensity_allowed: data.relative_intensity_allowed,
         spectrum_context: full.value
           ? 'full'
           : 'local:' + (props.group?.id ?? localCenter?.feature_id ?? ''),
-        spectrum_input: JSON.stringify([data.source_identity, sample.value]),
+        spectrum_input: JSON.stringify([data.source_identity, sample.value, data.profile?.digest]),
         spectrum_local: !full.value,
         annotation_source: props.source.id,
         annotation_source_identity: data.source_identity,
@@ -444,6 +552,17 @@ useViewState('annotation_spectrum', {
       <button class="preview" @click="toggleFull">
         {{ full ? '返回局部谱图' : '查看完整谱图' }}
       </button>
+      <button class="preview" :aria-pressed="showProfile" @click="showProfile = !showProfile">
+        实测叠加谱
+      </button>
+      <button
+        class="preview"
+        :aria-expanded="showCells"
+        :disabled="!selected || !cellsAvailable"
+        @click="showCells = !showCells"
+      >
+        细胞分布与谱图
+      </button>
       <label
         >强度样本
         <select
@@ -453,6 +572,16 @@ useViewState('annotation_spectrum', {
         >
           <option value="">全部观测</option>
           <option v-for="value in samples" :key="value" :value="value">{{ value }}</option>
+        </select>
+      </label>
+      <label class="inline-field"
+        >显示标签
+        <select v-model="labelFilter" aria-label="峰标签范围">
+          <option value="all">全部</option>
+          <option value="none">全部隐藏</option>
+          <option value="confirmed">仅已确认</option>
+          <option value="pending">仅待审核</option>
+          <option value="excluded">仅已排除</option>
         </select>
       </label>
       <label
@@ -472,13 +601,27 @@ useViewState('annotation_spectrum', {
         <label class="field"
           >定位峰<input v-model="query" type="search" placeholder="特征 ID、m/z 或名称"
         /></label>
-        <label v-if="!full" class="field"
+        <div class="actions">
+          <select v-model="peakOrder" aria-label="定位峰排序">
+            <option value="intensity" :disabled="axis?.intensity_missing">强度降序</option>
+            <option value="mz">m/z 升序</option>
+          </select>
+          <button
+            class="preview"
+            :disabled="!nextPending"
+            @click="nextPending && select(nextPending.feature_id)"
+          >
+            下一待审峰
+          </button>
+        </div>
+        <label class="field"
           >审核状态
           <select v-model="reviewFilter">
             <option value="">全部峰</option>
             <option value="ambiguous">有多候选</option>
             <option value="pending">待审核</option>
-            <option value="reviewed">已审核</option>
+            <option value="confirmed">已确认</option>
+            <option value="excluded">已排除</option>
           </select>
         </label>
         <div class="peak-items">
@@ -490,7 +633,12 @@ useViewState('annotation_spectrum', {
             @click="select(peak.feature_id)"
           >
             <strong>{{ peak.feature_id }}</strong> <span>{{ peak.mz.toFixed(4) }}</span>
-            <small>{{ peakLabels.get(peak.feature_id)?.label || coverage(peak) }}</small>
+            <small
+              >{{ peakLabels.get(peak.feature_id)?.label || coverage(peak) }}
+              <template v-if="peak.intensity != null"
+                >· {{ peak.intensity.toExponential(2) }}</template
+              ></small
+            >
           </button>
         </div>
         <div v-if="filtered.length > pageSize" class="actions">
@@ -523,6 +671,9 @@ useViewState('annotation_spectrum', {
           <p v-if="axis?.intensity_missing" class="muted">
             独立特征表没有实测强度，标记仅表示 m/z 位置。
           </p>
+          <p v-else-if="showProfile && axis && !axis.profile" class="muted">
+            平均特征谱 · {{ axis.profile_note || '当前来源没有对应的实测叠加谱' }}
+          </p>
           <p v-if="axisError" role="alert">
             {{ axisError }} <button class="preview" @click="loadAxis">重试读取</button>
           </p>
@@ -530,9 +681,31 @@ useViewState('annotation_spectrum', {
         </div>
         <div v-if="overlaps.length" class="overlap-list">
           <strong>此位置有 {{ overlaps.length }} 个可选峰</strong>
-          <button v-for="peak in overlaps" :key="peak.feature_id" @click="select(peak.feature_id)">
+          <button
+            v-for="peak in [...overlaps].sort(comparePeaks)"
+            :key="peak.feature_id"
+            @click="select(peak.feature_id)"
+          >
             {{ peak.feature_id }} · m/z {{ peak.mz }} · {{ peak.intensity ?? '未提供强度' }}
           </button>
+        </div>
+        <div v-if="selected && figure" class="actions muted" aria-label="谱峰标记图例">
+          <span :style="{ color: colors.selected }">● 当前峰</span>
+          <span
+            v-if="[...selectedRoles.values()].includes('isotope')"
+            :style="{ color: colors.isotope }"
+            >● 同位素</span
+          >
+          <span
+            v-if="[...selectedRoles.values()].includes('adduct')"
+            :style="{ color: colors.adduct }"
+            >● 加合峰</span
+          >
+          <span
+            v-if="[...selectedRoles.values()].includes('group_member')"
+            :style="{ color: colors.group_member }"
+            >● 同组峰</span
+          >
         </div>
         <PlotView
           v-if="figure"
@@ -562,7 +735,7 @@ useViewState('annotation_spectrum', {
         </div>
         <div v-show="tab === 'relations'" class="review-pane">
           <p v-if="!selectedRelations.length" class="muted">当前峰没有可审核关系。</p>
-          <article v-for="row in selectedRelations" :key="row.id" class="relation-item">
+          <article v-for="row in reviewRelations" :key="row.id" class="relation-item">
             <strong
               >{{
                 {
@@ -582,7 +755,9 @@ useViewState('annotation_spectrum', {
             </div>
             <p>
               {{ row.sample || '质量关系'
-              }}<template v-if="row.name"> · {{ row.name }} {{ row.adduct }}</template>
+              }}<template v-if="row.species || row.name">
+                · {{ row.species || row.name }} {{ row.adduct }}</template
+              >
             </p>
             <details>
               <summary>关系依据（{{ row.evidence.length }} 条）</summary>
@@ -633,6 +808,15 @@ useViewState('annotation_spectrum', {
         </div>
       </aside>
     </div>
+    <FeatureCells
+      v-if="showCells && selected && cellsAvailable"
+      :source="source.id"
+      :identity="source.identity"
+      :feature="featureId"
+      :related="cellChoices"
+      :sample="sample"
+      :samples="samples"
+    />
   </section>
 </template>
 

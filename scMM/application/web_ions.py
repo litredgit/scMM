@@ -276,83 +276,86 @@ class IonWorkflow:
             return response
 
     def ion_review(self, identity, revision, **options):
+        return self._ion_mutate(
+            identity, revision, lambda project: self.apply_ion_review(project, **options)
+        )
+
+    @staticmethod
+    def apply_ion_review(project, **options):
         from scMM.ion.evidence import record_review
         from scMM.ion.representation import build_representations
 
-        def apply(project):
-            version = options["version"]
-            kind, target = options["kind"], options["target_id"]
-            registry = project.ion_state["registry"]
-            principal = actor.get()
-            reviewer = principal["id"] if principal else "local-api"
-            reviews = []
+        version = options["version"]
+        kind, target = options["kind"], options["target_id"]
+        registry = project.ion_state["registry"]
+        principal = actor.get()
+        reviewer = principal["id"] if principal else "local-api"
+        reviews = []
 
-            def review(target_kind, target_id):
-                row = record_review(
-                    {"kind": target_kind, "id": target_id},
-                    version=version,
-                    decision=options["decision"],
-                    reviewer=reviewer,
-                    timestamp=datetime.now(UTC).isoformat(),
-                    reason=options["reason"],
-                    scope=options["scope"],
-                )
-                reviews.append(row)
+        def review(target_kind, target_id):
+            row = record_review(
+                {"kind": target_kind, "id": target_id},
+                version=version,
+                decision=options["decision"],
+                reviewer=reviewer,
+                timestamp=datetime.now(UTC).isoformat(),
+                reason=options["reason"],
+                scope=options["scope"],
+            )
+            reviews.append(row)
 
-            if kind in {"group", "relation"}:
-                entry = grouping_version(project, version)
-                rows = {r["relation_id"]: r for r in entry["grouping"]["relations"]}
-                if kind == "relation":
-                    if target not in rows:
-                        raise ValueError("unknown relation")
-                    if options["decision"] == "accepted" and rows[target]["kind"] in {
-                        "neutral_loss",
-                        "fragment_form",
-                    }:
-                        raise ValueError("fragment candidates cannot drive automatic merging")
-                    entry["relation_reviews"][target] = options["decision"]
-                    review("relation", target)
-                else:
-                    selections = [s for s in entry["selections"] if s["ec_id"] != target]
-                    if options["decision"] == "accepted":
-                        selection = {k: options[k] for k in ("hypothesis_id", "relation_ids")}
-                        selection.update(ec_id=target, review="accepted")
-                        if options["quantifier_feature_id"]:
-                            selection["quantifier_feature_id"] = options["quantifier_feature_id"]
-                        for relation in options["relation_ids"]:
-                            if relation not in rows or rows[relation]["kind"] in {
-                                "neutral_loss",
-                                "fragment_form",
-                            }:
-                                raise ValueError("unsupported merge relation")
-                            entry["relation_reviews"][relation] = "accepted"
-                            review("relation", relation)
-                        selections.append(selection)
-                        build_representations(
-                            measurement(project, entry["root_id"]),
-                            entry["grouping"],
-                            selections,
-                            relation_reviews=entry["relation_reviews"],
-                        )
-                    entry["selections"] = selections
-                    review("ec", target)
-            elif kind == "candidate":
-                annotation = registry["annotation"].get(version)
-                if annotation is None or not any(
-                    r.get("candidate_id") == target for r in annotation["candidates"]
-                ):
-                    raise ValueError("unknown candidate/version")
-                review("candidate", target)
+        if kind in {"group", "relation"}:
+            entry = grouping_version(project, version)
+            rows = {r["relation_id"]: r for r in entry["grouping"]["relations"]}
+            if kind == "relation":
+                if target not in rows:
+                    raise ValueError("unknown relation")
+                if options["decision"] == "accepted" and rows[target]["kind"] in {
+                    "neutral_loss",
+                    "fragment_form",
+                }:
+                    raise ValueError("fragment candidates cannot drive automatic merging")
+                entry["relation_reviews"][target] = options["decision"]
+                review("relation", target)
             else:
-                if target not in registry["evidence"]:
-                    raise ValueError("unknown evidence")
-                review("evidence", target)
-            registry["reviews"].extend(reviews)
-            project.ion_state["revision"] += 1
-            # Annotation is an overlay: numerical branches and models are unchanged.
-            return reviews
-
-        return self._ion_mutate(identity, revision, apply)
+                selections = [s for s in entry["selections"] if s["ec_id"] != target]
+                if options["decision"] == "accepted":
+                    selection = {k: options[k] for k in ("hypothesis_id", "relation_ids")}
+                    selection.update(ec_id=target, review="accepted")
+                    if options["quantifier_feature_id"]:
+                        selection["quantifier_feature_id"] = options["quantifier_feature_id"]
+                    for relation in options["relation_ids"]:
+                        if relation not in rows or rows[relation]["kind"] in {
+                            "neutral_loss",
+                            "fragment_form",
+                        }:
+                            raise ValueError("unsupported merge relation")
+                        entry["relation_reviews"][relation] = "accepted"
+                        review("relation", relation)
+                    selections.append(selection)
+                    build_representations(
+                        measurement(project, entry["root_id"]),
+                        entry["grouping"],
+                        selections,
+                        relation_reviews=entry["relation_reviews"],
+                    )
+                entry["selections"] = selections
+                review("ec", target)
+        elif kind == "candidate":
+            annotation = registry["annotation"].get(version)
+            if annotation is None or not any(
+                r.get("candidate_id") == target for r in annotation["candidates"]
+            ):
+                raise ValueError("unknown candidate/version")
+            review("candidate", target)
+        else:
+            if target not in registry["evidence"]:
+                raise ValueError("unknown evidence")
+            review("evidence", target)
+        registry["reviews"].extend(reviews)
+        project.ion_state["revision"] += 1
+        # Annotation is an overlay: numerical branches and models are unchanged.
+        return reviews
 
     @staticmethod
     def _ion_representation(project, options):
@@ -598,6 +601,18 @@ class IonWorkflow:
                 rows = registry["annotation"][version][
                     "unknown_targets" if kind == "unknown" else kind
                 ]
+                if kind == "candidates":
+                    from scMM.util.lipid_names import lipid_display_fields
+
+                    rows = [
+                        {
+                            **row,
+                            **lipid_display_fields(
+                                {**row, **row.get("candidate_classification", {})}
+                            ),
+                        }
+                        for row in rows
+                    ]
             elif kind == "representations":
                 rows = list(registry.get("representations", {}).values())
             elif kind == "source_ec":

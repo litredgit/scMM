@@ -9,6 +9,7 @@ from uuid import uuid4
 from scMM.ion.evidence import normalize_evidence, parse_text_spectra
 from scMM.ion.identity import json_identity
 from scMM.util.lipid_annotation import feature_axis, feature_samples
+from scMM.util.lipid_names import lipid_display_fields
 
 from .annotation_sources import feature_source
 from .identity import actor
@@ -167,20 +168,23 @@ class AnnotationEvidenceWorkflow:
                 raise ValueError("候选不属于当前注释版本。")
             candidates = [
                 {
-                    key: row.get(key)
-                    for key in (
-                        "candidate_id",
-                        "feature_id",
-                        "name",
-                        "formula",
-                        "adduct",
-                        "query_mz",
-                        "theoretical_mz",
-                        "polarity",
-                        "database_sha256",
-                        "database_record_id",
-                        "source_formula_conflict",
-                    )
+                    **{
+                        key: row.get(key)
+                        for key in (
+                            "candidate_id",
+                            "feature_id",
+                            "name",
+                            "formula",
+                            "adduct",
+                            "query_mz",
+                            "theoretical_mz",
+                            "polarity",
+                            "database_sha256",
+                            "database_record_id",
+                            "source_formula_conflict",
+                        )
+                    },
+                    **lipid_display_fields(row),
                 }
                 for row in rows
             ]
@@ -383,7 +387,14 @@ class AnnotationEvidenceWorkflow:
                 external_records(project),
             ):
                 if key in records:
-                    return records[key]
+                    record = records[key]
+                    rows = record.get("rows")
+                    if isinstance(rows, list) and all(isinstance(row, dict) for row in rows):
+                        return {
+                            **record,
+                            "rows": [{**row, **lipid_display_fields(row)} for row in rows],
+                        }
+                    return record
             raise ValueError("证据记录不属于当前项目。")
 
     def annotation_import_evidence(

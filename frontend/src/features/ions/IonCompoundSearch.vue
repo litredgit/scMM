@@ -187,7 +187,7 @@ watch(columnNames, () => {
         columns: [
           'target_id',
           'target_kind',
-          'name',
+          'species',
           'namespace',
           'record_id',
           'species_id',

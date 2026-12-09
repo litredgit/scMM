@@ -21,6 +21,7 @@ from scMM.util.lipid_annotation import (
     version_valid,
 )
 from scMM.util.lipid_isotopes import ADDUCTS
+from scMM.util.lipid_names import lipid_display_fields, record_species
 from scMM.util.lipid_network import apply_support, intensity_layers
 from scMM.util.lipid_network_views import annotation_charts, representatives
 from scMM.util.lipid_rules import import_rules, rank_candidates, validate_rules
@@ -270,6 +271,7 @@ class LipidWorkflow:
                         "created_at": v["created_at"],
                         "valid": version_valid(data, v),
                         "mass_only": v.get("mass_only", False),
+                        "polarity": v["parameters"].get("polarity"),
                         "candidates": len(v["candidates"]),
                         "isotope_matches": sum(r["matched"] for r in v["relations"]),
                     }
@@ -295,6 +297,12 @@ class LipidWorkflow:
                 a not in ADDUCTS for a in options["adducts"]
             ):
                 raise ValueError("请选择有效且不重复的单电荷加合物。")
+            polarity = options["polarity"]
+            modes = {ADDUCTS[name]["polarity"] for name in options["adducts"]}
+            if polarity != "both":
+                modes &= {polarity}
+            if not modes:
+                raise ValueError("请至少选择一种与当前模式匹配的加合物。")
             selected_databases = list(
                 dict.fromkeys(
                     name for name in [options["database"], *options.get("databases", [])] if name
@@ -308,6 +316,9 @@ class LipidWorkflow:
                 )
             else:
                 database, database_identity = load_databases(selected_databases)
+            from .lipid_database import check_database_polarity
+
+            check_database_polarity(database_identity, modes)
             candidate = project_candidate(project)
             data, _ = feature_source(candidate, source)
             version = annotate_lipids(data, database, database_identity, options, rules)
@@ -350,7 +361,7 @@ class LipidWorkflow:
             candidate = project_candidate(workspace.require_project())
             data, _ = feature_source(candidate, source)
             store, version = selected_version(candidate, data, version_id, source)
-            action(version)
+            action(version, candidate)
             version["review_revision"] = version.get("review_revision", 0) + 1
             apply_support(version)
             rank_candidates(version["candidates"], version["rules"])
@@ -363,50 +374,77 @@ class LipidWorkflow:
     def lipid_apply_rules(self, identity, revision, version_id, rules, source=""):
         rules = validate_rules(rules, ADDUCTS)
 
-        def action(version):
+        def action(version, _candidate):
             version["rules"] = rules
             rank_candidates(version["candidates"], rules)
 
         return self.lipid_edit(identity, revision, version_id, action, source)
 
     def lipid_review(self, identity, revision, values):
-        def action(version):
-            principal = actor.get()
-            apply_review(
-                version,
-                values,
-                workspace_data_ids,
-                reviewer=principal["id"] if principal else "local-api",
-                timestamp=datetime.now(UTC).isoformat(),
-            )
+        source = values.get("source", "")
+        relation_id = values.get("relation_id")
+        requested = list(dict.fromkeys(values.get("relation_ids") or ()))
+        if relation_id and requested:
+            raise ValueError("请选择单条关系或一组关系审核。")
+        if relation_id:
+            requested = [relation_id]
 
-        with self.access(identity) as workspace:
-            workspace.check(revision)
-            source = values.get("source", "")
-            project = workspace.require_project()
-            data, _ = feature_source(project, source)
-            workspace_data_ids = set(data.var_names)
-            relation_id = values.get("relation_id")
-            if relation_id:
+        def ion_options(row):
+            return {
+                "kind": "relation",
+                "version": row["grouping_version"],
+                "target_id": row["catalog_relation_id"],
+                "decision": values["review"],
+                "scope": {"root_id": source},
+                "reason": "从测量峰工作台人工核对关系",
+            }
+
+        def action(version, candidate):
+            data, _ = feature_source(candidate, source)
+            local = {
+                r["relation_id"]
+                for key in ("relations", "adduct_relations")
+                for r in version.get(key, [])
+            }
+            catalog = catalog_relations(candidate, data, source, values.get("grouping", ""))
+            by_id = {row["relation_id"]: row for row in catalog}
+            _, linked = live_relation_reviews(version, catalog)
+            by_id.update(linked)
+            if not set(requested) <= (local | by_id.keys()):
+                raise ValueError("所选关系不属于当前注释与测量来源。")
+            principal = actor.get()
+            explicit = [key for key in requested if key in local]
+            if explicit or values.get("feature_id") is not None or not requested:
+                apply_review(
+                    version,
+                    {
+                        **values,
+                        "relation_id": relation_id if relation_id in local else None,
+                        "relation_ids": explicit,
+                    },
+                    set(data.var_names),
+                    reviewer=principal["id"] if principal else "local-api",
+                    timestamp=datetime.now(UTC).isoformat(),
+                )
+            shared = {
+                (row["grouping_version"], row["catalog_relation_id"]): row
+                for key in requested
+                if (row := by_id.get(key)) is not None
+            }
+            for row in shared.values():
+                self.apply_ion_review(candidate, **ion_options(row))
+
+        if relation_id and not values["version"]:
+            with self.access(identity) as workspace:
+                workspace.check(revision)
+                project = workspace.require_project()
+                data, _ = feature_source(project, source)
                 catalog = catalog_relations(project, data, source, values.get("grouping", ""))
-                row = next((r for r in catalog if r["relation_id"] == relation_id), None)
-                if row is None and catalog and values["version"]:
-                    _, version = selected_version(project, data, values["version"], source)
-                    _, linked = live_relation_reviews(version, catalog)
-                    row = linked.get(relation_id)
+                row = next((row for row in catalog if row["relation_id"] == relation_id), None)
                 if row is not None:
-                    self.ion_review(
-                        identity,
-                        revision,
-                        kind="relation",
-                        version=row["grouping_version"],
-                        target_id=row["catalog_relation_id"],
-                        decision=values["review"],
-                        scope={"root_id": source},
-                        reason="从测量峰工作台人工核对关系",
-                    )
+                    self.ion_review(identity, revision, **ion_options(row))
                     return self.view(workspace)
-            return self.lipid_edit(identity, revision, values["version"], action, source)
+        return self.lipid_edit(identity, revision, values["version"], action, source)
 
     def lipid_spectrum(self, identity, revision, version_id, feature_id="", sample="", source=""):
         with self.access(identity) as workspace:
@@ -418,7 +456,7 @@ class LipidWorkflow:
             value["dataset_token"] = list(project.workspace.token)
             return {"workspace": self.view(workspace), "value": value}
 
-    def lipid_spectrum_axis(self, identity, revision, *, source, sample):
+    def lipid_spectrum_axis(self, identity, revision, *, source, sample, profile=False):
         with self.access(identity) as workspace:
             workspace.check(revision)
             project = workspace.require_project()
@@ -427,6 +465,46 @@ class LipidWorkflow:
             original = data.uns.get("scmm_workbench", {}).get("original_layer")
             layer = original if original in raw_layers else "X"
             axis = measured_spectrum(data, sample=sample, layer=layer)
+            if profile:
+                import pandas as pd
+
+                from scMM.plot.raw import _peak_preserving_downsample
+
+                from .extraction_spectra import annotation_profile
+
+                try:
+                    measured = annotation_profile(self, project, data, sample=sample)
+                except (OSError, ValueError, KeyError) as exc:
+                    axis["profile_note"] = str(exc)
+                    measured = None
+                if measured is not None and not len(measured[0]):
+                    axis["profile_note"] = "实测叠加谱为空。"
+                    measured = None
+                if measured is not None:
+                    mz, intensity, _, contributors, digest = measured
+                    display = _peak_preserving_downsample(
+                        pd.DataFrame({"mz": mz, "intensity": intensity}), 30_000, "intensity"
+                    )
+                    axis.update(
+                        spectrum_kind="measured_profile",
+                        intensity_label="Summed intensity",
+                        relative_intensity_allowed=True,
+                        profile={
+                            "x": display.mz.tolist(),
+                            "y": display.intensity.tolist(),
+                            "base_peak": float(np.max(intensity)),
+                            "digest": digest,
+                        },
+                    )
+                    axis["intensity_source"].update(
+                        layer="", kind="summed_profile", contributors=contributors
+                    )
+                    for peak in axis["peaks"]:
+                        peak["intensity"] = (
+                            float(np.interp(peak["mz"], mz, intensity))
+                            if mz[0] <= peak["mz"] <= mz[-1]
+                            else None
+                        )
             return {**axis, "source": source, "source_identity": source_identity}
 
     def lipid_spectrum_overlay(
@@ -500,20 +578,25 @@ class LipidWorkflow:
             ids_set = set(ids)
             all_rows = filtered_candidates(version, filters)
             candidates = [
-                r
+                {**r, **lipid_display_fields(r)}
                 for r in all_rows
                 if r["feature_id"] in ids_set
                 and (not values["feature_id"] or r["feature_id"] == values["feature_id"])
             ]
+            by_candidate_id = {r["candidate_id"]: r for r in version["candidates"]}
             relations = [
-                r
+                {**r, **lipid_display_fields(by_candidate_id.get(r["parent_candidate_id"], r))}
                 for r in version["relations"]
                 if not values["feature_id"]
                 or values["feature_id"] in {r["parent_feature_id"], r["isotope_feature_id"]}
             ]
-            from .lipid_sorting import sorted_rows
+            from .lipid_sorting import intensity_sort, sorted_rows
 
             sorting = values.get("sorting", {})
+            if sorting.get("candidate_sort") == "intensity":
+                candidates = intensity_sort(data, version, candidates)
+            if sorting.get("relation_sort") == "intensity":
+                relations = intensity_sort(data, version, relations, isotope=True)
             candidates = sorted_rows(
                 candidates,
                 sorting.get("candidate_sort", "recommended"),
@@ -534,14 +617,19 @@ class LipidWorkflow:
             )
             matched = isotope_feature_ids(version)
             counts = pd.Series([r["feature_id"] for r in all_rows]).value_counts().to_dict()
-            from scMM.util.lipid_names import record_species
 
             def _group_candidates(source_rows):
                 buckets = {}
                 for row in source_rows:
                     species_name = record_species(row)
-                    enriched = {**row, "species": species_name}
-                    key = (row["feature_id"], species_name, row["formula"], row["adduct"])
+                    enriched = {**row, **lipid_display_fields(row)}
+                    key = (
+                        row["feature_id"],
+                        species_name,
+                        row["formula"],
+                        row["adduct"],
+                        row.get("database_sha256") or row.get("database_filename", ""),
+                    )
                     buckets.setdefault(key, []).append(enriched)
                 result = []
                 for key, group_rows in buckets.items():
@@ -550,8 +638,9 @@ class LipidWorkflow:
                     ms2_summary = next(iter(statuses)) if len(statuses) == 1 else "mixed"
                     result.append(
                         {
-                            "group_key": f"{key[0]}|{key[1]}|{key[2]}|{key[3]}",
+                            "group_key": "|".join(key),
                             "label": key[1],
+                            "chain_length": rep["chain_length"],
                             "feature_id": key[0],
                             "formula": key[2],
                             "adduct": key[3],
@@ -593,7 +682,11 @@ class LipidWorkflow:
             for_review = candidates
             if values["feature_id"]:
                 for_review = sorted_rows(
-                    [r for r in version["candidates"] if r["feature_id"] == values["feature_id"]],
+                    [
+                        {**r, **lipid_display_fields(r)}
+                        for r in version["candidates"]
+                        if r["feature_id"] == values["feature_id"]
+                    ],
                     sorting.get("candidate_sort", "recommended"),
                     sorting.get("candidate_descending", False),
                 )
@@ -607,7 +700,23 @@ class LipidWorkflow:
                 limit=values["limit"],
             )
             review_table["total"] = len(for_review)
-            by_candidate_id = {r["candidate_id"]: r for r in version["candidates"]}
+            isotope_groups = {}
+            for row in relations:
+                key = tuple(
+                    row.get(key)
+                    for key in (
+                        "species",
+                        "formula",
+                        "adduct",
+                        "parent_feature_id",
+                        "isotope_feature_id",
+                        "order",
+                        "sample",
+                        "predicted_mz",
+                    )
+                )
+                isotope_groups.setdefault(key, []).append(row)
+            grouped = list(isotope_groups.values())
             isotope_slice = relation_labels(
                 project,
                 relations[values["relation_offset"] : values["relation_offset"] + values["limit"]],
@@ -649,6 +758,12 @@ class LipidWorkflow:
                 "candidates": table,
                 "feature_candidates": review_table,
                 "isotopes": isotope_table,
+                "isotope_groups": {
+                    "total": len(grouped),
+                    "rows": grouped[
+                        values["relation_offset"] : values["relation_offset"] + values["limit"]
+                    ],
+                },
                 "selected": deepcopy(version["selected"]),
                 "annotation_names": deepcopy(version.get("annotation_names", {})),
                 "linked_annotations": deepcopy(version.get("linked_annotations", {})),
@@ -702,7 +817,7 @@ class LipidWorkflow:
             )
 
     def lipid_chart_view(self, identity, revision, version_id, filters, view, source=""):
-        def action(version):
+        def action(version, _candidate):
             if "network" not in version:
                 raise ValueError("旧版本未计算相关网络，请重新运行注释。")
             version["network"]["view"] = view
@@ -715,7 +830,7 @@ class LipidWorkflow:
     def lipid_representative(
         self, identity, revision, version_id, database_id, feature_id, source=""
     ):
-        def action(version):
+        def action(version, _candidate):
             if "network" not in version:
                 raise ValueError("请重新运行注释以计算相关网络。")
             _, groups, _ = representatives(version)
@@ -729,7 +844,17 @@ class LipidWorkflow:
         return self.lipid_edit(identity, revision, version_id, action, source)
 
     def lipid_export(
-        self, identity, revision, version_id, filters, kind, view=None, sorting=None, source=""
+        self,
+        identity,
+        revision,
+        version_id,
+        filters,
+        kind,
+        view=None,
+        sorting=None,
+        source="",
+        *,
+        preview=None,
     ):
         with self.access(identity) as workspace:
             workspace.check(revision)
@@ -841,9 +966,13 @@ class LipidWorkflow:
 
                 if feature_only(data):
                     raise ValueError("当前仅有特征表，未提供可导出的定量矩阵。")
-                return matrix_csv(data, features=ids), "text/csv; charset=utf-8"
+                return matrix_csv(data, features=ids, preview=preview), "text/csv; charset=utf-8"
             if kind == "candidates":
-                rows = [r for r in filtered_candidates(version, filters) if r["feature_id"] in ids]
+                rows = [
+                    {**r, **lipid_display_fields(r)}
+                    for r in filtered_candidates(version, filters)
+                    if r["feature_id"] in ids
+                ]
             elif kind == "isotopes":
                 # Full relationships remain auditable even if their feature is hidden from the matrix.
                 rows = relation_labels(project, version["relations"])
@@ -853,6 +982,7 @@ class LipidWorkflow:
                 rows = [
                     {
                         **row,
+                        **lipid_display_fields(by_candidate[row["parent_candidate_id"]]),
                         **{
                             key: by_candidate[row["parent_candidate_id"]].get(
                                 key, [] if key == "ms2_evidence" else ""
@@ -884,10 +1014,12 @@ class LipidWorkflow:
                 return json.dumps(
                     version["rules"], ensure_ascii=False, indent=2
                 ).encode(), "application/json"
-            from .lipid_sorting import sorted_rows
+            from .lipid_sorting import intensity_sort, sorted_rows
 
             sorting = sorting or {}
             prefix = "candidate" if kind == "candidates" else "relation"
+            if sorting.get(f"{prefix}_sort") == "intensity":
+                rows = intensity_sort(data, version, rows, isotope=prefix == "relation")
             rows = sorted_rows(
                 rows,
                 sorting.get(f"{prefix}_sort", "recommended"),
@@ -908,5 +1040,5 @@ class LipidWorkflow:
                     if kind == "candidates"
                     else "relation_id parent_feature_id isotope_feature_id name formula adduct sample sample_name order theoretical_ratio observed_ratio matched review database_record_id database_sha256 database_source database_filename ms2_status ms2_evidence ms2_scope_feature_id parent_annotation_name isotope_annotation_name"
                 )
-                frame = pd.DataFrame(columns=columns.split())
+                frame = pd.DataFrame(columns=[*columns.split(), "species", "chain_length"])
             return frame.to_csv(index=False).encode(), "text/csv; charset=utf-8"

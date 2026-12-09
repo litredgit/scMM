@@ -46,7 +46,7 @@ def save_batch_list(body: s.SaveBatchMzList, manager: Service, identity: Identit
 
 @router.post("/workspace/extraction/start")
 def start_batch(body: s.StartBatch, manager: Service, identity: Identity):
-    return manager.start_extraction(identity, body.revision, body.retry_path)
+    return manager.start_extraction(identity, **body.model_dump())
 
 
 @router.post("/workspace/extraction/stop")
@@ -64,6 +64,11 @@ def review_batch(body: s.ReviewBatch, manager: Service, identity: Identity):
 @router.post("/workspace/extraction/signal")
 def batch_signal(body: s.BatchSignal, manager: Service, identity: Identity):
     return manager.batch_signal(identity, body.revision, body.path, body.sample_id)
+
+
+@router.post("/workspace/extraction/windows")
+def cell_windows(body: s.CellWindows, manager: Service, identity: Identity):
+    return manager.recorded_cell_windows(identity, **body.model_dump())
 
 
 @router.post("/workspace/extraction/compare")

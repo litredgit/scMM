@@ -119,6 +119,7 @@ class RawFilePreview:
         progress_callback=None,
         targets=None,
         targeted=False,
+        excluded=(),
         method_kwargs=None,
     ) -> CellDetectionPreview:
         """Preview production cell windows (RAW sources reopen for each pass).
@@ -168,6 +169,8 @@ class RawFilePreview:
                 if targeted
                 else None,
             )
+            if excluded:
+                frame = frame.drop(columns=list(excluded))
             metadata = dict(self.metadata)
             _annotate_single_file_frames(obs, metadata)
             metadata.update(

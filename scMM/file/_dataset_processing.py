@@ -155,6 +155,10 @@ class DatasetProcessingMixin:
             feature_snr_threshold=feature_snr_threshold,
             noise_window=noise_window,
         )
+        if "zero_fraction" in result:
+            metadata["extraction_zero_fractions"] = [
+                [float(mz), float(value)] for mz, value in result["zero_fraction"].items()
+            ]
         metadata["length"] = data.shape[0]
         metadata["intensity_state"] = "transformed" if input_state == "normalized" else input_state
         if method_plugins:

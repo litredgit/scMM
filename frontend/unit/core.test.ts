@@ -10,12 +10,27 @@ import {
 import { guideForPage } from '../src/features/documentation/documentation'
 import { BEFORE_MAINTENANCE } from '../src/api/maintenance'
 import { useReadScope } from '../src/api/readScope'
+import { mergeRelayout } from '../src/components/plotViewport'
 import type { Figure } from '../src/api/types'
 
 vi.hoisted(() => vi.stubGlobal('window', new EventTarget()))
 
 describe('workbench contracts', () => {
   afterEach(() => vi.useRealTimers())
+
+  it('keeps time-series plots on their own axes and merges complete relayout ranges', () => {
+    const trajectory = { data: [], layout: { xaxis: { title: 'Time (s)' } } }
+    expect(isChromatogram(trajectory)).toBe(false)
+    expect(mergeRelayout({}, { 'xaxis.range[0]': 3, 'xaxis.range[1]': 6 }, {}, true)).toEqual({
+      'xaxis.range': [3, 6],
+      'xaxis.autorange': false,
+    })
+    expect(mergeRelayout({}, { 'xaxis.range[1]': 6 }, {}, true)).toEqual({})
+    expect(mergeRelayout({}, { 'xaxis.range[1]': 6 }, { 'xaxis.range': [1, 4] }, true)).toEqual({
+      'xaxis.range': [1, 6],
+      'xaxis.autorange': false,
+    })
+  })
 
   it('ignores a late poll after stopping', async () => {
     vi.useFakeTimers()

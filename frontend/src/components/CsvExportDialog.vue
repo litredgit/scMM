@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, shallowRef, watch } from 'vue'
-import { csvExport } from '../api/csvExport'
+import { csvExport, type CellSelection } from '../api/csvExport'
 import { csvOffsets, csvRecords, zipCsvTables } from '../api/csvPreview'
 import { saveBlob } from '../api/workspaceDownload'
 import ExportDialog from './ExportDialog.vue'
@@ -9,6 +9,7 @@ const dialog = ref<InstanceType<typeof ExportDialog>>()
 const filename = ref('')
 const labels = ref<Record<string, string>>({})
 const mode = ref('quick')
+const cells = ref<CellSelection>('random')
 const busy = ref(false)
 const error = ref('')
 const artifact = shallowRef<Blob>()
@@ -66,6 +67,7 @@ watch(
     filename.value = request.filename
     labels.value = { ...request.labels }
     mode.value = 'quick'
+    cells.value = 'random'
     dialog.value?.open()
   },
   { flush: 'post' },
@@ -119,7 +121,8 @@ async function load(signal: AbortSignal) {
 function show() {
   resetTable()
   return run(async (signal) => {
-    const value = await load(signal)
+    const quick = mode.value === 'quick' ? csvExport.value?.quick : undefined
+    const value = quick ? await quick({ ...labels.value }, signal, cells.value) : await load(signal)
     const archive = csvExport.value?.archive
     if (archive && !tables.value.length) {
       const directory = await zipCsvTables(value)
@@ -164,9 +167,19 @@ function updateLabel(id: string, value: string) {
       <label>文件名<input v-model="filename" maxlength="180" :disabled="busy" /></label>
       <label
         >预览范围
-        <select v-model="mode" :disabled="busy || stale" @change="artifact && show()">
-          <option value="quick">快速预览（前 20 行）</option>
+        <select v-model="mode" :disabled="busy || stale" @change="(artifact || preview) && show()">
+          <option value="quick">
+            {{ csvExport.quick ? '快速预览（强度最高的 20 个峰）' : '快速预览（前 20 行）' }}
+          </option>
           <option value="all">浏览全部内容</option>
+        </select>
+      </label>
+      <label v-if="csvExport.matrix && mode === 'quick'">
+        预览细胞
+        <select v-model="cells" :disabled="busy || stale" @change="preview && show()">
+          <option value="random">随机 20 个</option>
+          <option value="strongest">总强度最高的 20 个</option>
+          <option value="first">原顺序前 20 个</option>
         </select>
       </label>
       <label v-if="tables.length"

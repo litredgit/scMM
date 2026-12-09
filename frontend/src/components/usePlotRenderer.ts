@@ -9,13 +9,13 @@ import {
   type ComputedRef,
 } from 'vue'
 import type { Figure } from '../api/types'
-import { applyViewport, readViewport } from './plotViewport'
+import { applyViewport, mergeRelayout, readViewport } from './plotViewport'
 import { applyLegend } from './plotPresentation'
-import { isMassSpectrum, type SpectrumSettings } from './spectrumPresentation'
+import { isChromatogram, isMassSpectrum, type SpectrumSettings } from './spectrumPresentation'
 import type { useWorkspace } from '../stores/workspace'
 
 type RenderOptions = {
-  props: { figure: Figure; name: string; selectRange?: boolean; compact?: boolean }
+  props: { figure: Figure; name: string; selectRange?: boolean; compact?: boolean; pickX?: boolean }
   store: ReturnType<typeof useWorkspace>
   element: Ref<HTMLElement | undefined>
   failure: Ref<string>
@@ -77,6 +77,7 @@ export function usePlotRenderer({
   let active = true
   let generation = 0
   let figureRevision = 0
+  let cleanupPick: (() => void) | undefined
   let chain: Promise<unknown> = Promise.resolve()
   async function draw() {
     const token = ++generation
@@ -85,9 +86,7 @@ export function usePlotRenderer({
       if (!active || !element.value || token !== generation) return
       const copy = orderedFigure(viewport.value)
       const spectrum = isMassSpectrum(copy)
-      const nativeStyle =
-        spectrum ||
-        (copy.layout.meta as Record<string, unknown> | undefined)?.scmm_chromatogram === true
+      const nativeStyle = spectrum || isChromatogram(copy)
       if (!nativeStyle) applyViewport(copy, viewport.value)
       const selectedPosition = position.value
       const outside = selectedPosition === 'right'
@@ -154,8 +153,10 @@ export function usePlotRenderer({
         },
       }
       for (const [key, value] of Object.entries(copy.layout)) {
-        if (/^[xy]axis\d*$/.test(key) && value && typeof value === 'object')
-          (value as Record<string, unknown>).automargin = true
+        if (!/^[xy]axis\d*$/.test(key) || !value || typeof value !== 'object') continue
+        const axis = value as Record<string, unknown>
+        axis.automargin = true
+        if (nativeStyle && key.startsWith('y')) axis.fixedrange = !spectrumSettings.value.zoomBoth
       }
       if (['roc', 'pr', 'calibration'].includes(chartKind.value)) {
         const x = (copy.layout.xaxis ?? {}) as Record<string, unknown>
@@ -205,7 +206,10 @@ export function usePlotRenderer({
             ],
             locale: 'zh-CN',
             scrollZoom: true,
+            // A rapid peak click after a drag must not be consumed as a Plotly double-click reset.
+            doubleClick: nativeStyle ? false : 'reset+autosize',
           })
+          if (!active || !element.value || token !== generation) return
           const graph = element.value as HTMLElement & {
             on?: (
               name: string,
@@ -219,15 +223,22 @@ export function usePlotRenderer({
                   curveNumber?: number
                 }[]
                 range?: { x?: [number, number] }
+                annotation?: { x?: number }
+                event?: MouseEvent
               }) => void,
             ) => void
             removeAllListeners?: (name: string) => void
           }
           graph.removeAllListeners?.('plotly_relayout')
-          graph.on?.('plotly_relayout', () => {
+          graph.on?.('plotly_relayout', (event) => {
             const layout = (graph as unknown as { layout?: Record<string, unknown> }).layout
             if (layout) {
-              const next = readViewport(layout)
+              const next = mergeRelayout(
+                readViewport(layout),
+                event ?? {},
+                viewport.value,
+                nativeStyle,
+              )
               const changed = JSON.stringify(viewport.value) !== JSON.stringify(next)
               if (nativeStyle && changed)
                 spectrumHistory.value = [...spectrumHistory.value.slice(-19), { ...viewport.value }]
@@ -247,20 +258,103 @@ export function usePlotRenderer({
             traceVisibility.value = visibility
             if (nativeStyle && changed) void draw()
           })
+          cleanupPick?.()
+          let press: { x: number; y: number; panel: Element } | undefined
+          let panel: Element | undefined
+          let handled = false
+          function plotAxis(element?: Element) {
+            const axisName = /^x(\d*)y/.exec(element?.getAttribute('data-subplot') ?? '')?.[1] ?? ''
+            return `xaxis${axisName}`
+          }
+          function xAt(pointer: MouseEvent, element?: Element) {
+            const axis = (
+              graph as unknown as {
+                _fullLayout?: Record<
+                  string,
+                  { _offset: number; _length: number; p2d(pixel: number): number }
+                >
+              }
+            )._fullLayout?.[plotAxis(element)]
+            if (!axis) return
+            const pixel = pointer.clientX - graph.getBoundingClientRect().left - axis._offset
+            if (pixel < 0 || pixel > axis._length) return
+            const x = axis.p2d(pixel)
+            return Number.isFinite(x)
+              ? { x, xUnitsPerPixel: Math.abs(axis.p2d(pixel + 1) - x) }
+              : undefined
+          }
+          const down = (event: PointerEvent) => {
+            const target = (event.target as Element)?.closest?.('.nsewdrag, .xdrag')
+            const subplot = target?.getAttribute('data-subplot')
+            const plot = target?.matches('.nsewdrag')
+              ? target
+              : [...graph.querySelectorAll('.nsewdrag')].find(
+                  (region) => region.getAttribute('data-subplot') === subplot,
+                )
+            panel = plot ?? undefined
+            press =
+              event.button === 0 && plot
+                ? { x: event.clientX, y: event.clientY, panel: plot }
+                : undefined
+            handled = false
+          }
+          const up = (event: PointerEvent) => {
+            const start = press
+            press = undefined
+            if (
+              !props.pickX ||
+              props.selectRange ||
+              !fresh.value ||
+              !start ||
+              Math.hypot(event.clientX - start.x, event.clientY - start.y) > 4
+            )
+              return
+            const box = start.panel.getBoundingClientRect()
+            if (event.clientY < box.top || event.clientY > box.bottom + 6) return
+            const point = xAt(event, start.panel)
+            if (!point) return
+            requestAnimationFrame(() => {
+              if (!handled && token === generation)
+                emit('point-click', {
+                  points: [{ x: point.x }],
+                  xUnitsPerPixel: point.xUnitsPerPixel,
+                })
+            })
+          }
+          graph.addEventListener('pointerdown', down)
+          // Plotly temporarily captures the drag over the document, outside the graph.
+          window.addEventListener('pointerup', up, true)
+          cleanupPick = () => {
+            graph.removeEventListener('pointerdown', down)
+            window.removeEventListener('pointerup', up, true)
+          }
+          graph.removeAllListeners?.('plotly_clickannotation')
+          graph.on?.('plotly_clickannotation', (event) => {
+            if (fresh.value && typeof event.annotation?.x === 'number') {
+              handled = true
+              emit('point-click', { points: [{ x: event.annotation.x }] })
+            }
+          })
           graph.removeAllListeners?.('plotly_click')
           graph.on?.('plotly_click', (data) => {
             if (!fresh.value) return
+            handled = true
             const axis = (
               graph as unknown as {
-                _fullLayout?: { xaxis?: { range?: number[]; _length?: number } }
+                _fullLayout?: Record<string, { range?: number[]; _length?: number }>
               }
-            )._fullLayout?.xaxis
+            )._fullLayout?.[plotAxis(panel)]
             const range = axis?.range
             const xUnitsPerPixel =
               range?.length === 2 && axis?._length
                 ? Math.abs(range[1]! - range[0]!) / axis._length
                 : undefined
-            emit('point-click', { points: data.points ?? [], xUnitsPerPixel })
+            const points = data.points ?? []
+            const pointer = props.pickX && data.event ? xAt(data.event, panel) : undefined
+            emit('point-click', {
+              points: pointer ? points.map((point) => ({ ...point, x: pointer.x })) : points,
+              xUnitsPerPixel,
+            })
             const customdata = data.points?.[0]?.customdata
             const id = Array.isArray(customdata)
               ? customdata[0]
@@ -305,7 +399,12 @@ export function usePlotRenderer({
       pointOpacity.value,
     ],
     (value, previous) => {
-      if (value[0] !== previous?.[0]) figureRevision++
+      if (
+        value[0] !== previous?.[0] &&
+        ((!isMassSpectrum(props.figure) && !isChromatogram(props.figure)) ||
+          !Object.keys(viewport.value).length)
+      )
+        figureRevision++
       void draw()
     },
     { deep: false },
@@ -336,11 +435,13 @@ export function usePlotRenderer({
   onDeactivated(() => {
     active = false
     ++generation
+    cleanupPick?.()
   })
   onBeforeUnmount(() => {
     active = false
     ++generation
     observer?.disconnect()
+    cleanupPick?.()
     if (element.value) plotly?.purge(element.value)
   })
 

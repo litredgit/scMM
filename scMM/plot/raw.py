@@ -2,23 +2,34 @@
 
 import numpy as np
 import pandas as pd
-from plotly.subplots import make_subplots
+from plotly import graph_objects as go
 
 from .presentation import style_figure
+
+
+def cell_window_records(result):
+    frame = result.traces
+    if "frame_id" not in frame:
+        return []
+    return [
+        {
+            "start": float(frame.rt_seconds.iloc[start]),
+            "stop": float(frame.rt_seconds.iloc[stop]),
+            "apex": float(peak.rt_seconds),
+            "scan": int(peak.frame_id),
+        }
+        for (start, stop), peak in zip(
+            result.window_ranges, frame.loc[frame.cell_apex].itertuples(), strict=True
+        )
+    ]
 
 
 def cell_detection_figure(result):
     """Render full cell windows with linear shape construction and unchanged traces."""
     frame = result.traces
     has_net = "net_0" in frame
-    figure = make_subplots(
-        rows=2 if has_net else 1,
-        cols=1,
-        shared_xaxes=True,
-        subplot_titles=["Reference signals and cell windows", "Net signals and thresholds"]
-        if has_net
-        else None,
-    )
+    figure = go.Figure()
+    net = go.Figure()
     peaks = frame.loc[frame.cell_apex]
     if "aligned_intensity" in frame:
         display = _peak_preserving_downsample(frame, 30_000, "aligned_intensity")
@@ -38,8 +49,6 @@ def cell_detection_figure(result):
             y=display[f"reference_{i}"],
             name=f"m/z {mass:.4f}",
             mode="lines",
-            row=1,
-            col=1,
         )
         figure.add_scatter(
             x=peaks.rt_seconds,
@@ -47,26 +56,20 @@ def cell_detection_figure(result):
             mode="markers",
             name=f"Apex {mass:.4f}",
             text=[f"Cell {index + 1}" for index in range(len(peaks))],
-            row=1,
-            col=1,
         )
         if has_net:
-            figure.add_scattergl(
+            net.add_scattergl(
                 x=display.rt_seconds,
                 y=display[f"net_{i}"],
                 name=f"Net signal {mass:.4f}",
                 mode="lines",
-                row=2,
-                col=1,
             )
-            figure.add_scattergl(
+            net.add_scattergl(
                 x=display.rt_seconds,
                 y=display[f"threshold_{i}"],
                 name=f"Threshold {mass:.4f}",
                 line={"dash": "dash"},
                 mode="lines",
-                row=2,
-                col=1,
             )
     times = frame.rt_seconds.to_numpy()
     figure.update_layout(
@@ -80,6 +83,7 @@ def cell_detection_figure(result):
             "relative_intensity_allowed": False,
             "reference_mz": list(result.reference_mz),
             "window_ranges": result.window_ranges,
+            "cell_windows": cell_window_records(result),
             "export_tables": {"traces": frame.to_csv(index=False)},
         },
         shapes=[
@@ -99,8 +103,12 @@ def cell_detection_figure(result):
         ],
     )
     if has_net:
-        figure.update_yaxes(title_text="Net intensity", row=2, col=1)
-        figure.update_xaxes(title_text="Time (s)", row=2, col=1)
+        net.update_layout(
+            xaxis_title="RT (s)",
+            yaxis_title="Net intensity",
+            meta={"scmm_chromatogram": True, "relative_intensity_allowed": False},
+        )
+        figure.layout.meta["net_diagnostics"] = style_figure(net).to_plotly_json()
     return style_figure(figure)
 
 

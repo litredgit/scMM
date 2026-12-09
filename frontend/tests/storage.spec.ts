@@ -1,6 +1,6 @@
 import { finishExport } from './fixtures'
 import { navigate, test, expect, type Page } from './fixtures'
-import { readFile } from 'node:fs/promises'
+import { readFile, stat } from 'node:fs/promises'
 import { createProject as create, importDataset as importData } from './support/project'
 
 test.use({ actionTimeout: 15000 })
@@ -17,7 +17,10 @@ test('saved item plan, protected active project, recycle and restore', async ({ 
   await page.getByText('高级：保留策略与外部结果', { exact: true }).click()
   const select = page.getByLabel('已保存项目', { exact: true })
   const option = select.locator('option').filter({ hasText: 'Vue 回收恢复' })
-  await select.selectOption((await option.getAttribute('value')) as string)
+  const original = (await option.getAttribute('value'))!
+  const manifest = await readFile(`${original}/project.json`)
+  const originalStat = await stat(`${original}/project.json`, { bigint: true })
+  await select.selectOption(original)
   await page.getByRole('button', { name: '查看快照与缓存保留计划', exact: true }).click()
   const retention = page.locator('[aria-label="快照与缓存保留计划"]')
   await expect(retention).toContainText('当前没有快照或缓存条目。')
@@ -48,10 +51,20 @@ test('saved item plan, protected active project, recycle and restore', async ({ 
     .filter({ hasText: 'Vue 回收恢复' })
     .getByRole('button', { name: '移入回收站', exact: true })
     .click()
+  const moved = page.waitForResponse((response) => response.url().endsWith('/workspace/saved/move'))
   await page.getByRole('button', { name: '执行移入回收站', exact: true }).click()
+  const entry = (await (await moved).json()).entry
+  expect(await readFile(`${entry}/payload/project.json`)).toEqual(manifest)
+  if (process.env.SCMM_E2E_PROJECT_VOLUME) {
+    const payloadStat = await stat(`${entry}/payload/project.json`, { bigint: true })
+    expect(payloadStat.dev).toBe(originalStat.dev)
+    expect(payloadStat.ino).toBe(originalStat.ino)
+  }
   await expect(page.locator('.workspace-feedback[role="status"]')).toHaveText(
     '所选内容已移入共享回收区，尚未释放磁盘空间。',
   )
+  await expect(page.getByRole('row').filter({ hasText: 'Vue 回收恢复' })).toHaveCount(0)
+  await expect(readFile(`${original}/project.json`)).rejects.toThrow('ENOENT')
   await navigate(page, '/results')
   await expect(retention).toHaveCount(0)
   await page.getByText('共享回收区（1）', { exact: true }).click()
@@ -59,6 +72,9 @@ test('saved item plan, protected active project, recycle and restore', async ({ 
   await expect(page.locator('.workspace-feedback[role="status"]')).toHaveText('已恢复到原位置。')
   await navigate(page, '/projects')
   await expect(page.getByRole('row').filter({ hasText: 'Vue 回收恢复' })).toBeVisible()
+  expect(await readFile(`${original}/project.json`)).toEqual(manifest)
+  if (process.env.SCMM_E2E_PROJECT_VOLUME)
+    expect((await stat(`${original}/project.json`, { bigint: true })).ino).toBe(originalStat.ino)
   await noError(page)
 })
 

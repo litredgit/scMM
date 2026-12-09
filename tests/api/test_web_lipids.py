@@ -603,7 +603,7 @@ def test_display_sorting_is_global_and_does_not_change_recommendations(workflow,
     )
     features = get(workflow, "/analysis/features?query=Synthetic+B&sort=mz").json()
     assert features["total"] > 0
-    assert all("Synthetic B" in r["label"] for r in features["rows"])
+    assert all("PC(10:0)" in r["label"] for r in features["rows"])
 
 
 @pytest.mark.parametrize("catalog", [False, True])
@@ -875,3 +875,57 @@ def test_independent_matrix_mass_only_annotation_preserves_value_provenance(
     saved = workflow[-2]()["project"]["path"]
     post("/project/open", {"path": saved}).raise_for_status()
     assert query(workflow, version)["candidates"]["total"] == 4
+
+
+def test_folded_isotope_review_updates_all_members_in_one_revision(workflow, monkeypatch):
+    setup_lipids(workflow, monkeypatch)
+    version = run_lipids(workflow)
+    groups = query(workflow, version)["isotope_groups"]["rows"]
+    group = next(group for group in groups if len(group) > 1)
+    ids = [row["relation_id"] for row in group]
+    current = workflow[-2]()
+    post = workflow[-1]
+    body = {"version": version, "relation_ids": [*ids, "wrong-id"], "review": "rejected"}
+    assert post("/lipids/review", body).status_code == 400
+    assert workflow[-2]() == current
+    body["relation_ids"] = ids
+    post("/lipids/review", body).raise_for_status()
+    assert workflow[-2]()["revision"] == current["revision"] + 1
+    found = query(workflow, version)["isotopes"]["rows"]
+    assert [row["review"] for row in found if row["relation_id"] in ids] == ["rejected"] * len(ids)
+    local = post("/lipids/isotope-spectrum", {"version": version, "relation_id": ids[-1]})
+    assert local.json()["value"]["layout"]["meta"]["relation"]["review"] == "rejected"
+
+
+def test_database_polarity_and_cross_polarity_review_isolation(workflow, monkeypatch):
+    setup_lipids(workflow, monkeypatch)
+    version = run_lipids(workflow)
+    post = workflow[-1]
+    post(
+        "/lipids/review",
+        {
+            "version": version,
+            "feature_id": "f0",
+            "candidate_ids": [],
+            "annotation_name": "正离子",
+        },
+    ).raise_for_status()
+    before = workflow[-2]()
+    response = post(
+        "/lipids/run",
+        {
+            "options": {
+                **options(),
+                "database": "test.sdf",
+                "databases": ["preset:algae"],
+                "polarity": "neg",
+                "adducts": ["[M-H]-"],
+            }
+        },
+    )
+    assert response.status_code == 400 and "不支持当前离子模式" in response.text
+    assert workflow[-2]() == before
+    negative = run_lipids(workflow, polarity="neg", adducts=["[M-H]-"])
+    result = query(workflow, negative)
+    assert not result["annotation_names"] and not result["selected"]
+    assert query(workflow, version)["annotation_names"]["f0"] == "正离子"

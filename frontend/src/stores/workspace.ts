@@ -2,7 +2,7 @@ import { computed, ref, watch } from 'vue'
 import { defineStore } from 'pinia'
 import { serialPolling } from '../api/polling'
 import { workspaceBlob, saveBlob } from '../api/workspaceDownload'
-import { openWorkspaceCsv } from '../api/csvExport'
+import { openMatrixCsv, openWorkspaceCsv } from '../api/csvExport'
 import { resultDownloads } from '../features/analysis/results'
 import { operationDetails, operationValue, phaseLabels } from '../api/operation'
 import type {
@@ -500,10 +500,16 @@ export const useWorkspace = defineStore('workspace', () => {
       current.value?.revision === snapshot.revision
     const query = new URLSearchParams({ kind, filename, key, revision: String(snapshot.revision) })
     const url = `/results/download?${query}`
+    if (kind === 'matrix') {
+      openMatrixCsv(filename, { workspace: snapshot.workspace_id, isCurrent }, (preview) =>
+        preview ? `${url}&preview=${preview}` : url,
+      )
+      return
+    }
     const archive = ['merge_preview', 'merge_audit', 'time_result', 'report_zip'].includes(kind)
     if (
       archive ||
-      ['matrix', 'embedding', 'qc', 'history', 'raw'].includes(kind) ||
+      ['embedding', 'qc', 'history', 'raw'].includes(kind) ||
       resultDownloads[kind as keyof typeof resultDownloads]?.endsWith('.csv')
     ) {
       openWorkspaceCsv(filename, url, { workspace: snapshot.workspace_id, isCurrent }, archive)

@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import threading
@@ -18,6 +19,7 @@ import psutil
 from scMM.plugins._extraction import extraction_kwargs, extraction_registry
 
 from . import mz_lists
+from .extraction_spectra import load_profile
 from .job_runner import JobRunner
 from .parameters import automatic_mz_range
 from .preview_cache import (
@@ -84,7 +86,15 @@ def run_preview(request, state_path, *, worker=False):
         targets = None
         list_digest = None
         strategy = project.manifest["feature_strategy"]
-        if strategy in {"shared", "list"}:
+        removed = request.get("excluded", [])
+        prepared = request.get("prepared_profile")
+        if prepared:
+            report("使用已选叠加谱特征")
+            _, _, targets, _ = load_profile(Path(prepared), request["prepared_checksum"])
+            list_digest = hashlib.sha256(
+                json.dumps([request["prepared_checksum"], sorted(removed)]).encode()
+            ).hexdigest()
+        elif strategy in {"shared", "list"}:
             initialize_ranges(project, service)
             batch = preflight(project, catalog)
             if (
@@ -100,7 +110,7 @@ def run_preview(request, state_path, *, worker=False):
                 report("建立或复用全项目共同特征")
                 targets = prepare_shared_targets(project, batch)
         params = ProcessingParameters(**parameters)
-        if strategy == "list":
+        if strategy == "list" and not prepared:
             target_list = request["mz_list"]
             targets = mz_lists.effective_masses(target_list, params)
             list_digest = target_list["sha256"]
@@ -109,7 +119,10 @@ def run_preview(request, state_path, *, worker=False):
         )
         before = signature(sample["path"], params, list_digest)
         cached = reusable_preview(
-            project.folder, {**sample, "parameters": parameters}, targets, mz_list=list_digest
+            project.folder,
+            {**sample, "parameters": parameters},
+            [mz for mz in targets if mz not in set(removed)] if removed else targets,
+            mz_list=list_digest,
         )
         if cached:
             report("读取已验证的预览缓存")
@@ -123,6 +136,7 @@ def run_preview(request, state_path, *, worker=False):
                 targets=targets,
                 method_kwargs=method_kwargs,
                 targeted=list_digest is not None,
+                excluded=removed,
             )
             report("写入预览缓存")
             artifact = save_preview(project, sample, preview, params, before, mz_list=list_digest)

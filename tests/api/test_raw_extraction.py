@@ -4,14 +4,124 @@ import time
 from concurrent.futures import Future
 from copy import deepcopy
 from io import StringIO
+from pathlib import Path
 from threading import RLock
 from types import SimpleNamespace
 
 import pandas as pd
+import pytest
 
 from scMM.application.cell_preview import run_preview
 from scMM.application.projects import write_json
 from tests.support.workflow import get, import_data, raw_samples
+
+
+@pytest.mark.parametrize("strategy", ["shared", "independent", "list"])
+def test_prepared_spectra_freeze_selection_and_open_cell_spectra(workflow, strategy):
+    sample = raw_samples(workflow)[0]
+    post = workflow[-1]
+    payload = {"strategy": strategy}
+    if strategy == "list":
+        uploaded = post(
+            "/extraction/lists",
+            {"filename": "targets.csv", "name": "Targets", "content": "mz\n150\n155\n"},
+        )
+        assert uploaded.status_code == 200, uploaded.text
+        payload["list_id"] = uploaded.json()["value"]["id"]
+    configured = post("/extraction/feature-source", payload, "PUT")
+    assert configured.status_code == 200, configured.text
+
+    def completed(body):
+        started = post("/extraction/start", body)
+        assert started.status_code == 200, started.text
+        path = started.json()["value"]["path"]
+        deadline = time.monotonic() + 30
+        while time.monotonic() < deadline:
+            result = next(
+                row for row in get(workflow, "/extraction/batches").json() if row["path"] == path
+            )
+            if result["status"] not in {"queued", "running"}:
+                break
+            time.sleep(0.05)
+        assert result["status"] == "completed", result
+        return path
+
+    prepared = completed({"prepare_only": True})
+    assert workflow[-2]()["project"]["dataset"] is None
+    sample_key = sample["id"] if strategy == "independent" else ""
+    source = post("/extraction/spectrum", {"path": prepared, "sample_id": sample_key or None})
+    assert source.status_code == 200, source.text
+    candidates = [
+        row["mz"] for row in source.json()["value"]["features"] if row["status"] != "outside"
+    ]
+    assert candidates
+    excluded = max(candidates) if len(candidates) > 1 else None
+    selection = {
+        "prepared_path": prepared,
+        "excluded": {sample_key: [excluded]} if excluded is not None else {},
+        "max_zero_frac": 1.0,
+    }
+    before = workflow[-2]()
+    project_manifest = Path(before["project"]["path"]) / "project.json"
+    original_manifest = project_manifest.read_bytes()
+    rejected = post("/extraction/start", {**selection, "excluded": {sample_key: candidates}})
+    assert not rejected.is_success
+    assert workflow[-2]() == before
+    assert project_manifest.read_bytes() == original_manifest
+    preview = post("/raw/preview", {"sample_id": sample["id"], **selection})
+    assert preview.status_code == 200, preview.text
+    job_id = preview.json()["value"]["id"]
+    deadline = time.monotonic() + 30
+    while time.monotonic() < deadline:
+        job = get(workflow, "/raw/preview").json()
+        if job["status"] in {"ready", "failed"}:
+            break
+        time.sleep(0.05)
+    assert job["status"] == "ready", job
+    collected = post("/raw/preview/collect", {"job_id": job_id})
+    assert collected.status_code == 200, collected.text
+    path = completed(selection)
+    plotted = post("/extraction/spectrum", {"path": path, "sample_id": sample_key or None})
+    assert plotted.status_code == 200, plotted.text
+    if excluded is not None:
+        row = next(row for row in plotted.json()["value"]["features"] if row["mz"] == excluded)
+        assert row["status"] == "excluded" and row["retained_samples"] == 0
+    signal = post("/extraction/signal", {"path": path, "sample_id": sample["id"]})
+    assert signal.status_code == 200, signal.text
+    windows = signal.json()["value"]["figure"]["layout"]["meta"]["cell_windows"]
+    assert collected.json()["value"]["figure"]["layout"]["meta"]["cell_windows"] == windows
+    window = windows[0]
+    for kind in ("matrix", "apex", "window"):
+        spectrum = post(
+            "/analysis/cell-spectra",
+            {
+                "cells": ["selected"],
+                "batch_path": path,
+                "sample_id": sample["id"],
+                "apex_scan": window["scan"],
+                "source": kind,
+            },
+        )
+        assert spectrum.status_code == 200, spectrum.text
+    assert workflow[-2]()["project"]["dataset"] is None
+    reviewed = post("/extraction/review", {"path": path, "ids": [sample["id"]]})
+    assert reviewed.status_code == 200, reviewed.text
+    for sample_id in ("", sample["id"]):
+        spectrum = post(
+            "/lipids/spectrum/axis", {"source": "current", "sample": sample_id, "profile": True}
+        )
+        assert spectrum.status_code == 200, spectrum.text
+        assert spectrum.json()["spectrum_kind"] == "measured_profile"
+    peak = spectrum.json()["peaks"][0]
+    distribution = post(
+        "/lipids/spectrum/cells",
+        {"source": "current", "feature_id": peak["feature_id"], "order": "time"},
+    )
+    assert distribution.status_code == 200, distribution.text
+    data = distribution.json()
+    assert data["total"] == 2 and data["missing"] == 0
+    assert all(row["raw"] for row in data["rows"])
+    assert data["rows"][0]["time"] < data["rows"][1]["time"]
 
 
 def test_strict_parameters_options_and_preview_state(workflow):
@@ -194,7 +304,10 @@ def test_detached_extraction_preflight_review_and_retry_identity(workflow):
     assert workflow[-2]()["project"]["dataset"]["cells"] == 4
     signal = workflow[-1]("/extraction/signal", {"path": path, "sample_id": ids[0]})
     assert signal.status_code == 200, signal.text
-    assert len(signal.json()["value"]["figure"]["data"]) >= 3
+    cell_figure = signal.json()["value"]["figure"]
+    assert len(cell_figure["data"]) >= 2
+    assert "xaxis2" not in cell_figure["layout"]
+    assert len(cell_figure["layout"]["meta"]["net_diagnostics"]["data"]) >= 2
     project = workflow[2]._workspaces[workflow[1]["X-SCMM-Workspace"]].project
     cells = project.workspace.data.obs_names[[0, -1]].tolist()
     for source in ("matrix", "window", "apex"):
@@ -216,7 +329,7 @@ def test_failed_batch_submission_keeps_saved_workspace_revision_consistent(workf
     def fail(*_args, **_kwargs):
         raise OSError("cannot start worker")
 
-    monkeypatch.setattr("scMM.application.web_raw.submit", fail)
+    monkeypatch.setattr("scMM.application.project_batch.JobRunner.start", fail)
     before = workflow[-2]()
     response = workflow[-1]("/extraction/start")
     assert (

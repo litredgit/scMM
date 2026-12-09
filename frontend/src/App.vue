@@ -393,7 +393,21 @@ async function openDiskProject() {
       </button>
       <p class="nav-caption">工作流程</p>
       <nav id="workflow-menu" aria-label="工作流程">
-        <RouterLink to="/projects" class="nav-home">项目首页</RouterLink>
+        <RouterLink to="/projects" class="nav-home">
+          <svg
+            width="15"
+            height="15"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M3 10l9-7 9 7v10h-6v-6H9v6H3z" />
+          </svg>
+          项目首页
+        </RouterLink>
         <div
           v-for="module in modules"
           :key="module.key"
@@ -655,5 +669,14 @@ async function openDiskProject() {
   background: transparent;
   color: inherit;
   pointer-events: auto;
+}
+
+.nav-home {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+.nav-home svg {
+  flex: none;
 }
 </style>

@@ -7,6 +7,7 @@ export interface SpectrumSettings {
   decimals: number
   threshold: number
   interaction: 'zoom' | 'pan'
+  zoomBoth?: boolean
 }
 
 export function isMassSpectrum(figure: Figure) {
@@ -17,19 +18,24 @@ export function isMassSpectrum(figure: Figure) {
   return /^(?:(?:parent|overlap|fragment)\s+)?m\s*\/\s*z$/i.test(title?.trim() ?? '')
 }
 
-function isTimeAxis(axis: Record<string, unknown> | undefined) {
+function timeAxisTitle(axis: Record<string, unknown> | undefined) {
   const title = axis?.title as { text?: string } | string | undefined
-  return /(?:RT|Time|Retention time)\s*\((?:s|min)(?:[;)]|$)/i.test(
-    typeof title === 'string' ? title : (title?.text ?? ''),
-  )
+  return typeof title === 'string' ? title : (title?.text ?? '')
+}
+function isTimeAxis(axis: Record<string, unknown> | undefined) {
+  return /^(?:RT|Time|Retention time)\s*\((?:s|min)(?:[;)]|$)/i.test(timeAxisTitle(axis))
 }
 
 export function isChromatogram(figure: Figure) {
   if (isMassSpectrum(figure)) return false
   const meta = figure.layout.meta as Record<string, unknown> | undefined
-  if (meta?.scmm_chromatogram === true) return true
+  if (typeof meta?.scmm_chromatogram === 'boolean') return meta.scmm_chromatogram
   return Object.entries(figure.layout).some(
-    ([key, value]) => /^xaxis\d*$/.test(key) && isTimeAxis(value as Record<string, unknown>),
+    ([key, value]) =>
+      /^xaxis\d*$/.test(key) &&
+      /^(?:RT|Retention time)\s*\((?:s|min)(?:[;)]|$)/i.test(
+        timeAxisTitle(value as Record<string, unknown>),
+      ),
   )
 }
 
@@ -95,7 +101,7 @@ function qualAxis(base: Record<string, unknown> | undefined, extras: Record<stri
 }
 
 /** Plotly 6 transports NumPy vectors as little-endian base64 typed arrays. */
-function spectrumVector(value: unknown): unknown[] | undefined {
+export function spectrumVector(value: unknown): unknown[] | undefined {
   if (Array.isArray(value)) return value
   if (!value || typeof value !== 'object') return
   const encoded = value as { dtype?: string; bdata?: string }
@@ -144,8 +150,8 @@ export function spectrumPresentation(
         ]),
     )
     const meta = (figure.layout.meta ?? {}) as Record<string, unknown>
-    const isChrom = meta.scmm_chromatogram === true || timeReferences.size > 0
-    if (!isChrom) return freezeViewport ? applyViewport(figure, viewport, true) : figure
+    if (!isChromatogram(figure))
+      return freezeViewport ? applyViewport(figure, viewport, true) : figure
     for (const trace of traces) {
       for (const coordinate of ['x', 'y']) {
         const vector = spectrumVector(trace[coordinate])
@@ -272,6 +278,11 @@ export function spectrumPresentation(
     }
     applyViewport(figure, viewport, freezeViewport)
     let primaryRange: number[] | undefined
+    const primaryTimeDivisor = /\(min(?:[;)]|$)/i.test(
+      timeAxisTitle(figure.layout.xaxis as Record<string, unknown>),
+    )
+      ? 1
+      : 60
     for (const [key, value] of Object.entries(figure.layout)) {
       if (!/^xaxis\d*$/.test(key)) continue
       const axis = value as Record<string, unknown>
@@ -316,7 +327,9 @@ export function spectrumPresentation(
         },
         tickmode: 'array',
         tickvals: ticks,
-        ticktext: ticks.map((x) => (x / 60).toFixed(tickDecimals)),
+        ticktext: ticks.map((x) =>
+          (x / (/\(min(?:[;)]|$)/i.test(text) ? 1 : 60)).toFixed(tickDecimals),
+        ),
       })
     }
     const activeRange =
@@ -351,9 +364,10 @@ export function spectrumPresentation(
         ...selected.map((peak) => ({
           x: peak.x,
           y: peak.y,
-          text: (peak.x / 60).toFixed(2),
+          text: (peak.x / primaryTimeDivisor).toFixed(2),
           showarrow: false,
           yshift: 6,
+          captureevents: !!meta.batch_spectrum,
           font: QUAL_FONT,
           xanchor: 'center',
           yanchor: 'bottom',
@@ -462,9 +476,18 @@ export function spectrumPresentation(
     (figure.layout.yaxis as Record<string, unknown>).range = originalY.range.map(
       (value: unknown) => (typeof value === 'number' ? value * factor : value),
     )
-  else if (relative && !hasNegative && !originalY?.range)
-    (figure.layout.yaxis as Record<string, unknown>).range = [0, 108]
-  else if (relative && hasNegative && !originalY?.range)
+  else if (relative && !hasNegative && !originalY?.range) {
+    let upper = 108
+    for (const trace of traces) {
+      if ((trace.meta as Record<string, unknown> | undefined)?.spectrum_role !== 'reference')
+        continue
+      for (const value of spectrumVector(trace.y) ?? []) {
+        if (typeof value === 'number' && Number.isFinite(value))
+          upper = Math.max(upper, value * factor * 1.08)
+      }
+    }
+    ;(figure.layout.yaxis as Record<string, unknown>).range = [0, upper]
+  } else if (relative && hasNegative && !originalY?.range)
     (figure.layout.yaxis as Record<string, unknown>).range = [-108, 108]
   const labelsProvided = traces.some(
     (trace) =>
@@ -709,6 +732,7 @@ export function spectrumPresentation(
         font: label.font ?? QUAL_FONT,
         xanchor: 'center',
         yanchor: 'bottom',
+        captureevents: !!meta.batch_spectrum,
       })
     }
   }
@@ -741,6 +765,7 @@ export function spectrumPresentation(
           text: peak.x.toFixed(decimals),
           showarrow: false,
           yshift: 6,
+          captureevents: !!meta.batch_spectrum,
           font: QUAL_FONT,
           xanchor: 'center',
           yanchor: 'bottom',

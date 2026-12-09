@@ -94,6 +94,8 @@ def build_compound_index(records, *, source, formula_mass_ppm=1.0):
 
 def search_candidates(targets, database, specs, *, ppm=5.0):
     """Every tolerance hit is retained with source and conditional ion hypothesis."""
+    from scMM.util.lipid_names import lipid_display_fields
+
     if not np.isfinite(ppm) or not 0 <= ppm < 1e6:
         raise ValueError("invalid annotation tolerance")
     database.validate()
@@ -160,6 +162,7 @@ def search_candidates(targets, database, specs, *, ppm=5.0):
                     "database_identity": database.identity,
                     "formula": record["formula"],
                     "name": record["name"],
+                    **lipid_display_fields(record),
                     "species_id": spec.id if spec else None,
                     "theoretical_mass": theoretical,
                     "ppm_error": error,
@@ -186,7 +189,13 @@ def search_candidates(targets, database, specs, *, ppm=5.0):
                         )
                     },
                 }
-                candidate["candidate_id"] = json_identity(candidate)
+                candidate["candidate_id"] = json_identity(
+                    {
+                        key: value
+                        for key, value in candidate.items()
+                        if key not in {"species", "chain_length"}
+                    }
+                )
                 rows.append(candidate)
         if len(rows) == before:
             unknown.append({"target_id": target_id, "reason": "no_mass_or_formula_match"})

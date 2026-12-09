@@ -89,6 +89,14 @@ class LipidSpectrum(LipidActivate):
 
 class LipidSpectrumAxis(LipidSource):
     sample: str = Field(default="", max_length=1000)
+    profile: bool = False
+
+
+class FeatureCells(LipidSource):
+    sample: str = ""
+    feature_id: str
+    order: Literal["intensity", "time"] = "intensity"
+    offset: int = Field(default=0, ge=0)
 
 
 class LipidSpectrumOverlay(LipidSpectrumAxis):
@@ -109,6 +117,7 @@ class LipidReview(LipidActivate):
     feature_id: str | None = None
     candidate_ids: list[str] | None = Field(default=None, max_length=10000)
     relation_id: str | None = None
+    relation_ids: list[str] = Field(default_factory=list, max_length=10000)
     review: Literal["pending", "accepted", "rejected"] = "pending"
     sync_related: bool = True
     annotation_name: str | None = Field(default=None, max_length=1000)
@@ -130,6 +139,8 @@ class LipidFilters(Controls):
 class LipidSorting(Controls):
     candidate_sort: Literal[
         "recommended",
+        "intensity",
+        "chain_length",
         "feature_id",
         "query_mz",
         "theoretical_mz",
@@ -151,6 +162,8 @@ class LipidSorting(Controls):
     candidate_descending: bool = False
     relation_sort: Literal[
         "recommended",
+        "intensity",
+        "chain_length",
         "parent_mz",
         "isotope_mz",
         "order",
@@ -186,6 +199,7 @@ class LipidRepresentative(LipidActivate):
 
 
 class LipidExport(LipidCharts):
+    preview: Literal["random", "strongest", "first"] | None = None
     sorting: LipidSorting = Field(default_factory=LipidSorting)
     filters: LipidFilters = Field(default_factory=LipidFilters)
     kind: Literal[

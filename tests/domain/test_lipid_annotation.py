@@ -631,3 +631,27 @@ def test_cached_nested_object_columns_are_isolated(monkeypatch):
     second, restored = db.load_database(key)
     assert second.iloc[0, 0] == {"labels": ["original"]}
     assert restored["source"]["tags"] == ["original"]
+
+
+def test_mammalian_reference_species_has_all_explicit_chain_lengths():
+    import json
+    from importlib.resources import files
+
+    from scMM.util.lipid_names import lipid_display_fields
+
+    payload = files("scMM").joinpath("resources/lipid_databases/mammalian_cells.json")
+    records = json.loads(payload.read_text(encoding="utf-8"))["records"]
+    missing = [
+        row["COMMON_NAME"] for row in records if lipid_display_fields(row)["chain_length"] is None
+    ]
+    assert missing == ["Chol"]
+    for name, length in (
+        ("PC34:1", 34),
+        ("LPC16:0", 16),
+        ("DGO-38:8", 38),
+        ("PEO-40:7;O", 40),
+        ("Cer42:2;O2", 42),
+        ("GM3 d34:1", 34),
+        ("Cer34:1(OH)2 ", 34),
+    ):
+        assert lipid_display_fields({"name": name})["chain_length"] == length

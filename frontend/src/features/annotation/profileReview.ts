@@ -2,6 +2,7 @@ export interface ProfileCandidate {
   candidate_id: string
   feature_id: string
   name: string
+  species?: string
   adduct: string
 }
 

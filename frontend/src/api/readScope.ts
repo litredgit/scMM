@@ -3,11 +3,14 @@ import { watch, onActivated, onDeactivated, onUnmounted } from 'vue'
 /** Revision is insufficient for reads whose local input can change or return to an earlier value. */
 export function useReadScope(identity: () => unknown, resume?: () => void) {
   let generation = 0
+  let controller: AbortController | undefined
   let active = true
   let resumeNeeded = false
   const key = () => JSON.stringify(identity())
   const invalidate = () => {
     generation++
+    controller?.abort()
+    controller = undefined
   }
   watch(key, invalidate, { flush: 'sync' })
   onActivated(() => {
@@ -29,5 +32,11 @@ export function useReadScope(identity: () => unknown, resume?: () => void) {
     const source = key()
     return () => active && token === generation && source === key()
   }
-  return { begin, invalidate, isActive: () => active }
+  function beginRequest() {
+    invalidate()
+    const accept = begin()
+    controller = new AbortController()
+    return { accept, signal: controller.signal }
+  }
+  return { begin, beginRequest, invalidate, isActive: () => active }
 }

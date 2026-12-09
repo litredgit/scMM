@@ -15,6 +15,7 @@ import { useAnnotationSource } from './useAnnotationSource'
 type Match = {
   feature_id: string
   name: string
+  species?: string
   measured_scan: string
   measured_index: number
   library_scan: number
@@ -85,6 +86,7 @@ const preview = ref<Link>()
 const reason = ref('')
 const memberFeature = ref('')
 const showAll = ref(false)
+const mzOrder = ref(false)
 const offset = ref(0)
 const prefix = '/analysis/annotation-evidence'
 const scopeKey = () => [
@@ -180,15 +182,24 @@ const links = computed(
         (target.value.kind === 'feature' || link.target.version === target.value.version),
     ) ?? [],
 )
+const matchRows = computed(() => {
+  const rows = record.value?.rows
+  return Array.isArray(rows) && rows.every((row) => row && typeof row.feature_id === 'string')
+    ? rows
+    : undefined
+})
 const selected = computed(() =>
-  rowIndex.value == null ? undefined : record.value?.rows?.[rowIndex.value],
+  rowIndex.value == null ? undefined : matchRows.value?.[rowIndex.value],
 )
 const displayed = computed(() =>
-  (record.value?.rows ?? [])
+  (matchRows.value ?? [])
     .map((row, i) => ({ row, i }))
     .filter(
       ({ row }) =>
         showAll.value || !target.value?.feature_id || target.value.feature_id === row.feature_id,
+    )
+    .sort((a, b) =>
+      mzOrder.value ? a.row.precursor_mz - b.row.precursor_mz || a.i - b.i : a.i - b.i,
     ),
 )
 watch([target, showAll], () => {
@@ -228,7 +239,7 @@ const canLink = computed(() => {
   const selectedTarget = target.value
   const stored = record.value
   if (!selectedTarget || !key.value || !stored) return false
-  if (stored.rows)
+  if (matchRows.value)
     return currentRecord.value?.current && selectedTarget.feature_id === selected.value?.feature_id
   const profile = stored.profile_review
   return (
@@ -389,7 +400,14 @@ async function archive() {
       </label>
       <button class="save" :disabled="!record" @click="download">下载完整证据 JSON</button>
     </div>
-    <template v-if="record?.rows">
+    <template v-if="matchRows">
+      <label
+        >母离子排序
+        <select v-model="mzOrder" @change="offset = 0">
+          <option :value="false">匹配顺序</option>
+          <option :value="true">m/z 升序</option>
+        </select>
+      </label>
       <p v-if="currentRecord && !currentRecord.current" class="state-note">
         历史记录的测量来源或样本轴与当前选择不同，可核对原谱。
       </p>
@@ -422,7 +440,7 @@ async function archive() {
                 </button>
               </td>
               <td>{{ row.precursor_mz }}</td>
-              <td>{{ row.name }} · #{{ row.library_scan }}</td>
+              <td :title="row.name">{{ row.species || row.name }} · #{{ row.library_scan }}</td>
               <td>{{ row.matched_fragments }}</td>
               <td>{{ row.score === null ? '不可评估' : row.score.toFixed(4) }}</td>
               <td>{{ row.passes_threshold ? '实测比对通过' : '实测未匹配' }}</td>
@@ -452,7 +470,7 @@ async function archive() {
       </div>
       <section v-if="selected" class="fragment-detail">
         <p>
-          {{ selected.feature_id }} · {{ selected.name }} · 数据库中有参考谱 ·
+          {{ selected.feature_id }} · {{ selected.species || selected.name }} · 数据库中有参考谱 ·
           {{ selected.passes_threshold ? '实测比对通过' : '实测未匹配' }}
         </p>
         <p v-if="selected.acquisition_scan_index != null" class="muted">
@@ -488,7 +506,7 @@ async function archive() {
           :table="{ columns: Object.keys(fragments[0]!), rows: fragments, total: fragments.length }"
         />
       </section>
-      <details v-if="record.figure">
+      <details v-if="record?.figure">
         <summary>查看比对相似度分布</summary>
         <PlotView :figure="record.figure" name="msms_evidence" />
       </details>

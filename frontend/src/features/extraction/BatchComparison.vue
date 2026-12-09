@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useWorkspace } from '../../stores/workspace'
-import { useReadScope } from '../../api/readScope'
+import { useWorkspaceReads } from '../../api/workspaceReads'
 import { useViewState } from '../../api/viewState'
 import { openCsvText } from '../../api/csvExport'
 import { displayName } from '../../help/labels'
 import PlotView from '../../components/PlotView.vue'
+import CellWindowPlot from '../spectra/CellWindowPlot.vue'
 import DataTableView from '../../components/DataTable.vue'
 import type { Batch, Figure } from '../../api/types'
 const props = defineProps<{ batches: Batch[]; selected: string }>()
@@ -40,13 +41,13 @@ type Comparison = {
   export_tables: Record<string, string>
 }
 const result = ref<Comparison>()
-const reads = useReadScope(() => [
+const reads = useWorkspaceReads(() => [
   store.current?.workspace_id,
   store.project?.path,
   a.value,
   b.value,
 ])
-const signals = useReadScope(() => [
+const signals = useWorkspaceReads(() => [
   store.current?.workspace_id,
   store.project?.path,
   a.value,
@@ -151,14 +152,13 @@ const common = computed(
       (row) => row.status_A === 'succeeded' && row.status_B === 'succeeded',
     ) ?? [],
 )
+const { error: compareError, loading: comparing } = reads
+const { error: signalError, loading: signalLoading } = signals
 async function compare() {
-  const accept = reads.begin()
-  const value = await store.inspect<Comparison>(
-    '/extraction/compare',
-    { path_a: a.value, path_b: b.value },
-    accept,
+  const value = await reads.run((read) =>
+    read<Comparison>('/extraction/compare', { path_a: a.value, path_b: b.value }),
   )
-  if (value && accept()) {
+  if (value) {
     result.value = value
     signalA.value = undefined
     signalB.value = undefined
@@ -166,20 +166,17 @@ async function compare() {
   }
 }
 async function signal() {
-  const accept = signals.begin()
-  const values: Figure[] = []
-  for (const path of [a.value, b.value]) {
-    const response = await store.inspect<{ value: { figure: Figure } }>(
-      '/extraction/signal',
-      { path, sample_id: sample.value },
-      accept,
-    )
-    if (!response || !accept()) return
-    values.push(response.value.figure)
-  }
-  if (accept()) {
-    signalA.value = values[0]
-    signalB.value = values[1]
+  const sampleId = sample.value
+  const values = await signals.run((read) =>
+    Promise.all(
+      [a.value, b.value].map((path) =>
+        read<{ value: { figure: Figure } }>('/extraction/signal', { path, sample_id: sampleId }),
+      ),
+    ),
+  )
+  if (values) {
+    signalA.value = values[0]?.value.figure
+    signalB.value = values[1]?.value.figure
   }
 }
 function sync(viewport: Record<string, unknown>) {
@@ -226,10 +223,11 @@ useViewState('batch-comparison', { a, b, differencesOnly, linked })
         </select></label
       >
     </div>
-    <button class="preview" :disabled="store.busy || !a || !b || a === b" @click="compare">
+    <button class="preview" :disabled="comparing || !a || !b || a === b" @click="compare">
       比较两个批次
     </button>
     <p v-if="ended.length < 2" class="muted">需要两个已结束的批次。</p>
+    <p v-if="compareError" role="alert">{{ compareError }}</p>
     <template v-if="result">
       <p v-for="warning in result.warnings" :key="warning" class="state-note">{{ warning }}</p>
       <h3>输入与处理结果</h3>
@@ -267,16 +265,16 @@ useViewState('batch-comparison', { a, b, differencesOnly, linked })
             </option>
           </select></label
         >
-        <button class="preview" :disabled="store.busy || !sample" @click="signal">
+        <button class="preview" :disabled="signalLoading || !sample" @click="signal">
           并排查看两批信号
         </button>
         <label class="inline-check"><input type="checkbox" v-model="linked" />联动时间轴</label>
       </div>
-      <p class="muted">缺少完整检测记录时无法重建旧信号，会显示原因；不自动重新提取。</p>
+      <p v-if="signalError" role="alert">{{ signalError }}</p>
       <div v-if="signalA && signalB" class="comparison-signals">
         <section>
           <h4>批次 A</h4>
-          <PlotView
+          <CellWindowPlot
             :figure="signalA"
             name="batch-comparison-signal-A"
             :linked-viewport="linked ? linkedViewport : undefined"
@@ -285,7 +283,7 @@ useViewState('batch-comparison', { a, b, differencesOnly, linked })
         </section>
         <section>
           <h4>批次 B</h4>
-          <PlotView
+          <CellWindowPlot
             :figure="signalB"
             name="batch-comparison-signal-B"
             :linked-viewport="linked ? linkedViewport : undefined"

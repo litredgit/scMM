@@ -143,7 +143,74 @@ test('raw plots, spawned cell preview, detached extraction and explicit review',
   await expect(sources.getByText('155', { exact: true })).toBeVisible()
   await sources.getByRole('button', { name: '应用特征来源', exact: true }).click()
   await page.getByRole('button', { name: '检查参数与输入', exact: true }).click()
-  await expect(page.getByRole('heading', { name: '逐样本完整参数' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: '逐样本细胞提取参数' })).toBeVisible()
+  await page.getByRole('button', { name: '生成叠加谱', exact: true }).click()
+  await expect(page.getByRole('button', { name: '查看叠加谱', exact: true })).toBeVisible({
+    timeout: 30000,
+  })
+  await page.getByRole('button', { name: '查看叠加谱', exact: true }).click()
+  const preparation = page.locator('.extraction-preparation .batch-spectrum')
+  await preparation.getByLabel('输入待纳入或排除的 m/z').fill('155')
+  await preparation.getByRole('button', { name: '排除', exact: true }).click()
+  await expect(preparation.getByLabel('纳入 155', { exact: true })).not.toBeChecked()
+  await preparation.getByRole('button', { name: '纳入', exact: true }).click()
+  await expect(preparation.getByLabel('纳入 155', { exact: true })).toBeChecked()
+  const preparedGraph = preparation.locator('.js-plotly-plot')
+  await expect(preparedGraph.locator('.nsewdrag').first()).toBeVisible()
+  const readAxes = () =>
+    preparedGraph.evaluate((el) => {
+      type Axis = { range: [number, number]; _offset: number; d2p(value: number): number }
+      const graph = el as HTMLElement & {
+        _fullLayout: { xaxis: Axis; yaxis: Axis }
+        data: {
+          x: number[]
+          y: number[]
+          customdata?: number[]
+        }[]
+      }
+      const { xaxis, yaxis } = graph._fullLayout
+      const trace = graph.data.find((row) => row.customdata?.includes(150))!
+      const index = trace.customdata!.indexOf(150)
+      const rect = graph.getBoundingClientRect()
+      return {
+        x: xaxis.range,
+        y: yaxis.range,
+        peakX: rect.left + xaxis._offset + xaxis.d2p(150),
+        peakY: rect.top + yaxis._offset + yaxis.d2p(trace.y[index]!),
+      }
+    })
+  await preparedGraph.scrollIntoViewIfNeeded()
+  const originalAxes = await readAxes()
+  const drag = (await preparedGraph.locator('.nsewdrag').first().boundingBox())!
+  await page.mouse.move(Math.max(drag.x + 8, originalAxes.peakX - 90), drag.y + 30)
+  await page.mouse.down()
+  await page.mouse.move(Math.min(drag.x + drag.width - 8, originalAxes.peakX + 90), drag.y + 100, {
+    steps: 8,
+  })
+  await page.mouse.up()
+  await expect.poll(async () => (await readAxes()).x).not.toEqual(originalAxes.x)
+  const zoomed = await readAxes()
+  expect(zoomed.y).toEqual(originalAxes.y)
+  await page.mouse.click(zoomed.peakX, zoomed.peakY)
+  await expect(preparation.getByLabel('纳入 150', { exact: true })).not.toBeChecked()
+  await expect.poll(async () => (await readAxes()).x).toEqual(zoomed.x)
+  await preparation.getByRole('button', { name: '仅 X 缩放', exact: true }).click()
+  await expect(preparation.getByRole('button', { name: 'X、Y 缩放', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  )
+  await preparation.getByRole('button', { name: 'X、Y 缩放', exact: true }).click()
+  await preparation.getByRole('button', { name: '导出保留峰 CSV' }).click()
+  await page.getByRole('button', { name: '预览 CSV', exact: true }).click()
+  await expect(page.getByText('当前预览 1 行 × 2 列')).toBeVisible()
+  await expect(page.getByRole('columnheader', { name: 'intensity' })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await preparation.getByLabel('纳入 150', { exact: true }).check()
+  await page.getByRole('button', { name: '按所选峰预览细胞' }).click()
+  await expect(page.getByRole('button', { name: '收起预览', exact: true })).toBeVisible({
+    timeout: 30000,
+  })
+  await page.getByRole('button', { name: '收起预览', exact: true }).click()
   await page.getByRole('button', { name: '开始提取', exact: true }).click()
   await expect(page.getByLabel('extract · 2 细胞', { exact: true })).toBeVisible({ timeout: 30000 })
   const reviewRow = page
@@ -151,21 +218,34 @@ test('raw plots, spawned cell preview, detached extraction and explicit review',
     .filter({ has: page.getByLabel('extract · 2 细胞', { exact: true }) })
   await reviewRow.getByLabel('extract · 2 细胞', { exact: true }).check()
   await reviewRow.getByRole('button', { name: '查看信号', exact: true }).click()
-  const signalGraph = page.locator('.batch-task-panel .js-plotly-plot')
+  const signalGraph = page
+    .locator('.batch-task-panel .plot-shell:not(.cell-net .plot-shell)')
+    .first()
+    .locator('.js-plotly-plot')
   await expect(signalGraph).toBeVisible()
+  const diagnostic = page.locator('.batch-task-panel .cell-net')
+  await expect(diagnostic.locator(':scope > summary')).toHaveText('净信号与阈值')
+  await diagnostic.locator(':scope > summary').click()
+  await expect(diagnostic.locator('.js-plotly-plot')).toBeVisible()
+  await diagnostic.locator(':scope > summary').click()
   const axes = await signalGraph.evaluate((element) => {
     const layout = (
       element as HTMLElement & {
-        layout: Record<string, { title?: { text?: string }; tickformat?: string }>
+        layout: Record<string, { title?: { text?: string }; fixedrange?: boolean }>
       }
     ).layout
-    return {
-      first: layout.xaxis?.title?.text,
-      second: layout.xaxis2?.title?.text,
-      signal: layout.yaxis2?.tickformat,
-    }
+    return { time: layout.xaxis?.title?.text, lockedY: layout.yaxis?.fixedrange }
   })
-  expect(axes).toEqual({ first: 'RT (min)', second: 'RT (min)', signal: '.1e' })
+  expect(axes).toEqual({ time: 'RT (min)', lockedY: true })
+  await signalGraph.locator('.scatterlayer .trace .points path.point').last().click({ force: true })
+  await expect(page.getByLabel('选择细胞窗口')).not.toHaveValue('')
+  const cellPlot = page.getByRole('region', { name: '所选细胞质谱' }).locator('.js-plotly-plot')
+  await expect(cellPlot).toBeVisible()
+  expect((await cellPlot.boundingBox())!.y).toBeGreaterThan((await signalGraph.boundingBox())!.y)
+  await page.screenshot({ path: test.info().outputPath('cell-review-desktop.png'), fullPage: true })
+  await page.getByRole('button', { name: '收起细胞谱', exact: true }).click()
+  await expect(page.getByLabel('选择细胞窗口')).toHaveValue('')
+  await expect(signalGraph).toBeVisible()
   await page.getByRole('button', { name: '收起信号', exact: true }).click()
   await expect(signalGraph).toHaveCount(0)
   await page.getByRole('button', { name: '查看信号', exact: true }).click()
@@ -176,6 +256,9 @@ test('raw plots, spawned cell preview, detached extraction and explicit review',
     page.getByText('当前数据集已建立，可进入预处理。项目仍需主动保存。', { exact: true }),
   ).toBeVisible()
   await page.getByRole('button', { name: '下载提取原始矩阵 CSV', exact: true }).click()
+  await page.getByRole('combobox', { name: '预览细胞' }).selectOption('strongest')
+  await page.getByRole('button', { name: '预览 CSV', exact: true }).click()
+  await expect(page.getByText(/^当前预览 2 行/)).toBeVisible()
   const original = await finishExport(page, 'CSV 导出', '下载 CSV')
   expect(original.suggestedFilename()).toBe('extracted-matrix.csv')
   const originalStream = await original.createReadStream()
@@ -185,7 +268,7 @@ test('raw plots, spawned cell preview, detached extraction and explicit review',
   expect(originalCSV).toMatch(/^Sample,Label,/)
   expect(originalCSV.trim().split('\n')).toHaveLength(3)
   expect(originalCSV).toContain(',extract,')
-  const spectrum = page.locator('.batch-spectrum')
+  const spectrum = page.locator('.batch-task-panel .batch-spectrum')
   await spectrum.getByRole('button', { name: '查看叠加谱', exact: true }).click()
   await expect(spectrum.getByRole('row').filter({ hasText: '已保留' })).toContainText('150')
   await expect(spectrum.getByRole('row').filter({ hasText: '未保留' })).toContainText('155')
@@ -203,6 +286,15 @@ test('raw plots, spawned cell preview, detached extraction and explicit review',
   await expect(page).toHaveURL(/\/statistics$/)
   await navigate(page, '/preprocess')
   await expect(page.locator('.project-heading')).toContainText(/2\s+细胞 ×\s+1 特征/)
+  await navigate(page, '/annotation')
+  const annotation = page.getByRole('region', { name: '谱图注释与关联峰' })
+  await expect(annotation.locator('.js-plotly-plot')).toContainText('Summed MS1 spectrum')
+  await annotation
+    .getByRole('complementary', { name: '峰列表' })
+    .getByRole('button', { name: /150\.0000/ })
+    .click()
+  await annotation.getByRole('button', { name: '细胞分布与谱图' }).click()
+  await expect(annotation.getByRole('region', { name: '细胞强度分布' })).toContainText('2 个细胞')
   await noError(page)
   expect(errors).toEqual([])
 })
@@ -259,21 +351,18 @@ test('two completed batches compare without replacing data, link signal axes and
   await expect(panel.getByText('相同输入身份', { exact: true }).first()).toBeVisible()
   await expect(panel.locator('.js-plotly-plot')).toHaveCount(2)
   await panel.getByRole('button', { name: '并排查看两批信号', exact: true }).click()
-  const signals = panel.locator('.comparison-signals .js-plotly-plot')
+  const signals = panel.locator('.comparison-signals .js-plotly-plot:visible')
   await expect(signals).toHaveCount(2)
   await signals.first().evaluate((el) => {
     const graph = el as HTMLElement & {
       layout: {
         xaxis: { range: number[]; autorange: boolean }
-        xaxis2: { range: number[]; autorange: boolean }
       }
       emit: (name: string, value: unknown) => void
     }
     graph.layout.xaxis.range = [5, 15]
     graph.layout.xaxis.autorange = false
-    graph.layout.xaxis2.range = [5, 15]
-    graph.layout.xaxis2.autorange = false
-    graph.emit('plotly_relayout', { 'xaxis.range': [5, 15], 'xaxis2.range': [5, 15] })
+    graph.emit('plotly_relayout', { 'xaxis.range': [5, 15] })
   })
   await expect
     .poll(() =>
@@ -298,4 +387,36 @@ test('two completed batches compare without replacing data, link signal axes and
   ).toHaveCount(1)
   await noError(page)
   expect(errors).toEqual([])
+})
+
+test('stop preparation uses the workspace mutation response', async ({ page }) => {
+  await create(page, 'Vue 停止合谱')
+  let stopped = false
+  await page.route('**/api/v1/workspace/extraction/batches', (route) =>
+    route.fulfill({
+      json: [
+        {
+          path: 'synthetic-preparation',
+          prepare_only: true,
+          status: stopped ? 'stopped' : 'running',
+          message: stopped ? '已停止' : '正在合谱',
+          samples: [],
+        },
+      ],
+    }),
+  )
+  await page.route('**/api/v1/workspace/extraction/stop', async (route) => {
+    expect(route.request().postDataJSON().path).toBe('synthetic-preparation')
+    const headers = route.request().headers()
+    const response = await page.request.get('/api/v1/workspace', {
+      headers: { 'X-SCMM-Workspace': headers['x-scmm-workspace']!, 'X-SCMM-Client': 'web' },
+    })
+    expect(response.ok()).toBe(true)
+    stopped = true
+    await route.fulfill({ json: await response.json() })
+  })
+  await navigate(page, '/extraction')
+  await page.getByRole('button', { name: '停止合谱', exact: true }).click()
+  await expect(page.getByRole('heading', { name: '提取', exact: true })).toBeVisible()
+  await expect(page.getByText('已停止', { exact: true })).toBeVisible()
 })

@@ -57,7 +57,15 @@ def raw_plot(body: s.RawPlot, manager: Service, identity: Identity):
 
 @router.post("/workspace/raw/preview")
 def start_preview(body: s.PreviewRequest, manager: Service, identity: Identity):
-    return manager.start_preview(identity, body.revision, body.sample_id, body.parameters)
+    return manager.start_preview(
+        identity,
+        body.revision,
+        body.sample_id,
+        body.parameters,
+        prepared_path=body.prepared_path,
+        excluded=body.excluded,
+        max_zero_frac=body.max_zero_frac,
+    )
 
 
 @router.get("/workspace/raw/preview")

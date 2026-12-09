@@ -5,7 +5,7 @@ import { useRoute } from 'vue-router'
 import ScientificInput from '../../components/ScientificInput.vue'
 import MassListInput from '../../components/MassListInput.vue'
 import { useRawWorkbench } from './composables/useRawWorkbench'
-import PlotView from '../../components/PlotView.vue'
+import CellWindowPlot from '../spectra/CellWindowPlot.vue'
 import ProjectArtifacts from '../../components/ProjectArtifacts.vue'
 import ProcessingFields from './ProcessingFields.vue'
 import ExtractionSelection from './ExtractionSelection.vue'
@@ -137,7 +137,7 @@ watch(
     </section>
     <div class="workflow-columns raw-workflow" :class="{ 'signal-only': signalOnly }">
       <div v-show="!signalOnly" class="card raw-parameter-panel">
-        <h2>提取参数</h2>
+        <h2>样本预览参数</h2>
         <ExtractionMethods
           v-model="parameters"
           :disabled="store.busy || applicationScope === 'sample'"
@@ -160,6 +160,12 @@ watch(
         <ProcessingFields
           v-model="parameters"
           :fields="basic"
+          :sections="[
+            { title: '扫描与质量范围', fields: ['rt_range', 'frame_range', 'mz_min', 'mz_max'] },
+            { title: '参考离子', fields: ['ref_mz'] },
+            { title: '细胞识别', fields: ['cell_snr', 'cell_min_signal'] },
+            { title: '特征保留', fields: ['feature_snr_threshold', 'max_zero_frac'] },
+          ]"
           :reference-presets="preferences?.presets"
           @preset-selected="preset = $event"
           :disabled="store.busy"
@@ -511,7 +517,7 @@ watch(
             <dd>{{ value }}</dd>
           </div>
         </dl>
-        <PlotView
+        <CellWindowPlot
           v-if="currentPlot"
           :key="kind"
           :figure="currentPlot.figure"

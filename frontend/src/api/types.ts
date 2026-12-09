@@ -52,6 +52,7 @@ export interface AnnotationSource {
   label: string
   features: number
   quantitation_available: boolean
+  observation_kind?: 'cell' | 'sample' | 'unknown'
 }
 
 export interface WorkspaceView {
@@ -183,6 +184,7 @@ export interface AnalysisInfo {
   figures: string[]
 }
 export interface Batch {
+  prepare_only?: boolean
   feature_strategy?: string
   spectrum_sha256?: string
   stop_requested?: boolean

@@ -40,7 +40,10 @@ class SampleRequest(RevisionRequest):
 
 
 class PreviewRequest(SampleRequest):
-    parameters: dict[str, Any]
+    parameters: dict[str, Any] | None = None
+    prepared_path: str | None = None
+    excluded: dict[str, list[float]] = Field(default_factory=dict)
+    max_zero_frac: float | None = Field(default=None, ge=0, le=1)
 
 
 class PreviewCollect(RevisionRequest):
@@ -113,6 +116,10 @@ class CompareBatches(RevisionRequest):
 
 class StartBatch(RevisionRequest):
     retry_path: str | None = None
+    prepare_only: bool = False
+    prepared_path: str | None = None
+    excluded: dict[str, list[float]] = Field(default_factory=dict)
+    max_zero_frac: float | None = Field(default=None, ge=0, le=1)
 
 
 class ReviewBatch(BatchRequest):
@@ -506,6 +513,12 @@ class CellSpectra(RevisionRequest):
     normalization: Literal["raw", "max", "tic"] = "raw"
     mirror: bool = False
     average: bool = False
+    measurement: str = ""
+    layer: str = ""
+    batch_path: str = ""
+    sample_id: str = ""
+    preview_artifact: str = ""
+    apex_scan: int | None = Field(default=None, ge=0)
 
 
 class FigureData(Controls):
@@ -527,6 +540,11 @@ class FigurePDF(Controls):
 class BatchSignal(RevisionRequest):
     path: str
     sample_id: str
+
+
+class CellWindows(RevisionRequest):
+    sample_id: str
+    input_identity: dict[str, Any]
 
 
 class VolcanoPlot(Controls):
@@ -638,6 +656,7 @@ class Presentation(RevisionRequest):
 
 
 class MatrixDownload(RevisionRequest):
+    preview: Literal["random", "strongest", "first"] | None = None
     batch_path: str | None = None
     source: Literal["extracted", "current"]
     labels: dict[str, str] = Field(default_factory=dict, max_length=10000)

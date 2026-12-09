@@ -26,6 +26,7 @@ const props = withDefaults(
     name?: string
     viewKey?: string
     selectRange?: boolean
+    pickX?: boolean
     compact?: boolean
     readonly?: boolean
     linkedViewport?: Record<string, unknown>
@@ -238,6 +239,10 @@ useViewState(`plot:${chartKey.value}`, {
   transparent,
   spectrumSettings,
 })
+function toggleZoomAxes() {
+  spectrumSettings.value.zoomBoth = !spectrumSettings.value.zoomBoth
+  void renderer.retry()
+}
 function changeSpectrum() {
   if (!restoringViews) {
     const next = { ...viewport.value }
@@ -251,9 +256,9 @@ function focusMz(mz: number) {
   const width = Math.max(mz * 0.001, 0.05)
   spectrumHistory.value.push({ ...viewport.value })
   viewport.value = {
+    ...viewport.value,
     'xaxis.range': [mz - width, mz + width],
     'xaxis.autorange': false,
-    'yaxis.autorange': true,
   }
   void renderer.retry()
 }
@@ -329,8 +334,8 @@ watch(
         ) {
           viewport.value = spectrumViewports.get(meta.spectrum_context) ?? {}
           spectrumHistory.value = []
+          traceVisibility.value = []
         }
-        traceVisibility.value = []
         return
       }
       const sameAnnotationInput =
@@ -338,11 +343,16 @@ watch(
         meta.lipid_version &&
         meta.lipid_version === before?.lipid_version &&
         JSON.stringify(meta.dataset_token) === JSON.stringify(before?.dataset_token)
-      if (!sameAnnotationInput) {
+      const sameSpectrum =
+        qualBrowser.value &&
+        ((!!meta && meta === before) ||
+          (!!meta?.batch_spectrum &&
+            JSON.stringify(meta.batch_spectrum) === JSON.stringify(before?.batch_spectrum)))
+      if (!sameAnnotationInput && !sameSpectrum) {
         viewport.value = {}
         spectrumHistory.value = []
+        traceVisibility.value = []
       }
-      traceVisibility.value = []
     }
   },
 )
@@ -704,6 +714,9 @@ async function image(format: ImageFormat, signal: AbortSignal) {
             <option value="pan">平移</option>
           </select></label
         >
+        <button :aria-pressed="!!spectrumSettings.zoomBoth" @click="toggleZoomAxes">
+          {{ spectrumSettings.zoomBoth ? 'X、Y 缩放' : '仅 X 缩放' }}
+        </button>
         <button @click="spectrumView('back')" :disabled="!spectrumHistory.length">上一视图</button>
         <button @click="spectrumView('reset')">{{ chromatogram ? '恢复全图' : '恢复全谱' }}</button>
         <button @click="spectrumView('y-in')" aria-label="纵轴放大">Y × 2</button>

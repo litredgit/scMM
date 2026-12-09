@@ -12,7 +12,8 @@ export type CellPreviewValue = {
 }
 type Options = {
   sample: Ref<string>
-  parameters(): Record<string, unknown>
+  parameters?(): Record<string, unknown>
+  preparation?(): Record<string, unknown>
   collected(value: CellPreviewValue): void
   invalidate(): void
 }
@@ -36,20 +37,28 @@ export function useCellPreview(options: Options) {
     editGeneration++
   }
   async function startPreview() {
+    const startedAt = editGeneration
     const value = await store.command<Job>('/raw/preview', {
       sample_id: options.sample.value,
-      parameters: options.parameters(),
+      parameters: options.parameters?.(),
+      ...options.preparation?.(),
     })
     if (value) {
       job.value = value
-      jobGeneration = editGeneration
-      jobNote.value = '细胞预览已启动，可继续操作其他步骤。'
+      jobGeneration = startedAt
+      jobNote.value = '正在预览细胞'
     }
   }
   async function poll(isCurrent: () => boolean) {
     if (!job.value || !store.project) return
+    const id = job.value.id
     const status = await store.read<Job | null>('/raw/preview', undefined, isCurrent)
-    if (!isCurrent() || !status || !job.value || status.id !== job.value.id) return
+    if (!isCurrent() || job.value?.id !== id || status === undefined) return
+    if (!status || status.id !== id) {
+      job.value = undefined
+      jobNote.value = '原预览已结束或替换，可重新预览。'
+      return
+    }
     job.value = status
     if (status.status === 'failed' || status.status === 'stopped') {
       jobNote.value = status.message
@@ -76,10 +85,10 @@ export function useCellPreview(options: Options) {
       reused: boolean
     }>('/raw/preview/collect', { job_id: status.id })
     job.value = undefined
-    if (value) {
+    if (value && isCurrent() && jobGeneration === editGeneration) {
       options.collected(value)
       cellCount.value = value.cell_count
-      jobNote.value = `预览完成，${value.cell_count} 个细胞${value.reused ? '，已复用有效缓存' : ''}。项目仍需主动保存。`
+      jobNote.value = `预览完成，${value.cell_count} 个细胞${value.reused ? '，已复用有效缓存' : ''}`
     }
   }
 

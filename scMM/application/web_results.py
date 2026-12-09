@@ -181,7 +181,7 @@ class ResultWorkflow:
             )
             return {"workspace": self.view(workspace), "value": {"path": str(path)}}
 
-    def download_content(self, identity, kind, key="", *, revision=None):
+    def download_content(self, identity, kind, key="", *, revision=None, preview=None):
         with self.access(identity) as workspace:
             if revision is not None:
                 workspace.check(revision)
@@ -212,7 +212,7 @@ class ResultWorkflow:
             if kind == "matrix":
                 from .matrix_export import matrix_csv
 
-                return matrix_csv(state.require_data()), "text/csv; charset=utf-8"
+                return matrix_csv(state.require_data(), preview=preview), "text/csv; charset=utf-8"
             elif kind == "embedding":
                 data = state.require_data()
                 if key not in data.obsm:

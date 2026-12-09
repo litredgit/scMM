@@ -58,6 +58,8 @@ def browse(
     )
     suffixes = SUPPORTED_RAW_SUFFIXES if kind == "raw" else {".h5ad"}
     for child in directory.iterdir():
+        if kind == "results" and child.name == ".project-locks":
+            continue
         try:
             resolved = catalog.resolve(root, child)
             is_directory = resolved.is_dir()

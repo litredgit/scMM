@@ -154,7 +154,7 @@ def test_shared_control_edits_require_applying_project_parameters(tmp_path):
     project, catalog = setup_project(tmp_path)
     project.manifest["manual_parameters"] = True
     request = preview_request(project, catalog)
-    request["parameters"]["ppm_tol"] = 250.0
+    request["parameters"]["resolution"] = 125_000.0
     with pytest.raises(ValueError, match="共同特征参数已编辑"):
         run_preview(request, project.folder / "processing" / "preview-state.json")
     assert all("preview" not in sample for sample in project.samples)

@@ -53,6 +53,13 @@ def isotope_spectrum(data, version, relation_id):
         meta={"spectrum_role": "reference"},
         line={"color": "#CC79A7", "dash": "dash"},
     )
+    figure.add_scatter(
+        x=[float(relation["isotope_mz"])],
+        y=[float(values[valid, child].mean())],
+        mode="markers",
+        name="Selected measured isotope",
+        marker={"color": "#c00000", "size": 7},
+    )
     colors = {
         "accepted": ("#0072B2", "Manually accepted", "solid"),
         "rejected": ("#777777", "Manually rejected", "dot"),
@@ -79,10 +86,9 @@ def isotope_spectrum(data, version, relation_id):
             line={"color": color, "width": 2, "dash": dash},
             fillcolor="rgba(0,0,0,0)",
         )
-    for c, status_label, d in colors.values():
-        figure.add_scatter(
-            x=[None], y=[None], mode="lines", line={"color": c, "dash": d}, name=status_label
-        )
+    figure.add_scatter(
+        x=[None], y=[None], mode="lines", line={"color": color, "dash": dash}, name=label
+    )
     figure.update_traces(
         hovertemplate="m/z=%{x:.4f}<br>Intensity=%{y:.1e}<extra>%{fullData.name}</extra>"
     )

@@ -20,6 +20,7 @@ export interface LipidInfo {
       source?: string
       ms2_status?: string
       description?: string
+      polarities?: string[]
     }[]
   }
   adducts: Record<string, { polarity: string }>
@@ -42,11 +43,13 @@ export interface LipidInfo {
     candidates: number
     isotope_matches: number
     mass_only?: boolean
+    polarity?: string
   }[]
 }
 export interface CandidateGroup {
   group_key: string
   label: string
+  chain_length?: number | null
   feature_id: string
   formula: string
   adduct: string
@@ -85,6 +88,7 @@ export interface LipidResults {
   rules: LipidRules
   database: { filename: string; sha256: string; records: number }
   intensity_layer: string
+  isotope_groups?: { total: number; rows: Record<string, unknown>[][] }
   features: { id: string; mz: number; candidates: number; isotope: boolean; reviewed: boolean }[]
   candidates: DataTable
   feature_candidates: DataTable
@@ -119,7 +123,7 @@ export function ms2Label(status: unknown): string {
 }
 
 export interface AnnotationSpectrum {
-  spectrum_kind: 'feature_sticks' | 'raw_profile'
+  spectrum_kind: 'feature_sticks' | 'raw_profile' | 'measured_profile'
   intensity_label: string
   intensity_missing: boolean
   relative_intensity_allowed?: boolean
@@ -139,6 +143,7 @@ export interface AnnotationSpectrum {
     candidate_count?: number
     candidate_names?: string[]
     reviewed?: boolean
+    review_state?: 'confirmed' | 'pending' | 'excluded'
     ms2_status: string
     annotations?: {
       candidate_id: string
@@ -158,9 +163,11 @@ export interface AnnotationSpectrum {
     target: string
     type: 'isotope' | 'adduct' | 'charge' | 'multimer' | 'neutral_loss' | 'fragment_form'
     review: string
+    matched?: boolean
     candidate_ids: string[]
     sample?: string
     name?: string
+    species?: string
     adduct?: string
     shared_review?: string
     origin?: string

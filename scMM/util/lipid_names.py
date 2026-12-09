@@ -50,7 +50,11 @@ _CLASSES = frozenset(
         "ST",
     ]
 )
-_INPUT_CLASSES = _CLASSES | {"CE", "GlcCer", "GalCer", "ManCer", "LacCer", "MGD"}
+_INPUT_CLASSES = _CLASSES | {"GM3"} | {"CE", "GlcCer", "GalCer", "ManCer", "LacCer", "MGD"}
+_COMPACT = re.compile(
+    rf"({'|'.join(sorted(_INPUT_CLASSES, key=lambda key: (-len(key), key)))})"
+    r"\s*(?:\()?([OP]-)?([dmt])?\s*(\d+:\d+)(\(OH\)\d*)?((?:;[A-Za-z0-9]+)*)\)?"
+)
 _PARSER_LOCK = Lock()
 
 
@@ -66,7 +70,11 @@ def _standard_species(name):
     from pygoslin.domain.LipidExceptions import LipidException
     from pygoslin.domain.LipidLevel import LipidLevel
 
-    value = re.sub(r"\s*\(LM[A-Z]{2}\d+\)\s*$", "", name)
+    value = re.sub(r"\s*\(LM[A-Z]{2}\d+\)\s*$", "", name).strip()
+    compact = _COMPACT.fullmatch(value)
+    if compact:
+        head, ether, prefix, total, hydroxyl, oxygen = compact.groups()
+        value = f"{head} {ether or ''}{prefix or ''}{total}{hydroxyl or ''}{oxygen or ''}"
     head = re.split(r"[\s(]", value, maxsplit=1)[0]
     if len(value) > 200 or (head not in _INPUT_CLASSES and value != "Cholesterol"):
         return None
@@ -83,6 +91,9 @@ def _standard_species(name):
     except LipidException:
         betaine = re.fullmatch(r"(L?DGT[SA])\s*\(?((?:\d+:\d+)(?:[/_]\d+:\d+)*)\)?", value)
         if not betaine:
+            if compact:
+                head, ether, prefix, total, hydroxyl, oxygen = compact.groups()
+                return f"{head}({ether or ''}{prefix or ''}{total}{hydroxyl or ''}{oxygen or ''})"
             return None
         chains = [tuple(map(int, p.split(":"))) for p in re.split(r"[/_]", betaine[2])]
         label = f"{betaine[1]} {sum(c for c, _ in chains)}:{sum(d for _, d in chains)}"
@@ -90,7 +101,11 @@ def _standard_species(name):
     head = {"GlcCer": "HexCer", "GalCer": "HexCer", "ManCer": "HexCer", "LacCer": "Hex2Cer"}.get(
         head, head
     )
-    if head not in _CLASSES or not composition or (head == "ST" and value != "Cholesterol"):
+    if (
+        head not in _CLASSES | {"GM3"}
+        or not composition
+        or (head == "ST" and value != "Cholesterol")
+    ):
         return None
     if head == "SE":
         pair = re.fullmatch(r"(\d+):(\d+)[/_](\d+):(\d+)", composition)
@@ -125,7 +140,7 @@ def _append_formula_isotopes(label, record):
 def record_species(record):
     values = [
         str(record[key])
-        for key in ("ABBREVIATION", "COMMON_NAME", "NAME", "name")
+        for key in ("ABBREVIATION", "COMMON_NAME", "NAME", "name", "species")
         if record.get(key)
     ]
     for value in values:
@@ -143,3 +158,12 @@ def record_species(record):
         or record.get("name")
         or (values[0] if values else "")
     )
+
+
+def lipid_display_fields(record):
+    label = record_species(record)
+    composition = re.fullmatch(
+        r"[A-Za-z][A-Za-z0-9-]*[ (]+(?:[OP]-)?[dmt]?(\d+):\d+(?:\(OH\)\d*)?(?:;[A-Za-z0-9]+)*\)?(?:\[M.+\])?",
+        label.strip(),
+    )
+    return {"species": label, "chain_length": int(composition[1]) if composition else None}

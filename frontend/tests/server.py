@@ -4,6 +4,7 @@ import json
 import os
 import subprocess
 import sys
+from contextlib import ExitStack
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -22,8 +23,14 @@ from scMM.application.storage import StorageRoot
 
 
 def main():
-    with TemporaryDirectory(prefix="scmm-vue-e2e-") as temporary:
-        root = Path(temporary)
+    with ExitStack() as cleanup:
+        root = Path(cleanup.enter_context(TemporaryDirectory(prefix="scmm-vue-e2e-")))
+        volume = os.environ.get("SCMM_E2E_PROJECT_VOLUME")
+        project_volume = (
+            Path(cleanup.enter_context(TemporaryDirectory(prefix=".scmm-e2e-", dir=volume)))
+            if volume
+            else root
+        )
         static = os.environ.get("SCMM_TEST_STATIC_ROOT")
         if not static:
             # Standalone specs must not silently consume a previous local build.
@@ -44,7 +51,9 @@ def main():
                 check=True,
                 stdout=subprocess.DEVNULL,
             )
-        raw, results, projects = (root / name for name in ("raw", "results", "projects"))
+        raw, results = root / "raw", root / "results"
+        projects = project_volume / "projects"
+        recycle = project_volume / "recycle"
         for directory in (raw, results, projects):
             directory.mkdir()
         for name in ("alpha.mzML", "beta.mzXML"):
@@ -194,8 +203,8 @@ def main():
         from scMM.application.server_config import DEFAULTS, ServerConfig
 
         MonitorStore.initialize(root / "monitor.sqlite3")
-        for name in ("cache", "temp", "recycle"):
-            (root / name).mkdir()
+        for folder in (root / "cache", root / "temp", recycle):
+            folder.mkdir()
         private_config = root / "private/server.json"
         private_config.parent.mkdir()
         values = {
@@ -204,12 +213,13 @@ def main():
             "cookie_secure": False,
             "auth_db": str(root / "auth.sqlite3"),
             "monitor_db": str(root / "monitor.sqlite3"),
+            "retention_db": str(root / "retention.sqlite3"),
             "storage": {"Raw": str(raw)},
             "output": {"Results": str(results)},
             "project_root": str(projects),
             "cache_root": str(root / "cache"),
             "temp_root": str(root / "temp"),
-            "recycle_root": str(root / "recycle"),
+            "recycle_root": str(recycle),
             "preferences": str(root / "preferences.json"),
             "lipid_database_dir": str(database),
             "enabled_plugins": json.loads(
@@ -339,8 +349,11 @@ def main():
             manager.store,
             [StorageRoot("Results", results)],
             active_paths=manager.active_paths,
-            trash_root=root / "trash",
+            trash_root=recycle,
         )
+        if volume:
+            assert manager.saved_items().trash_root == recycle
+            assert projects.stat().st_dev == recycle.stat().st_dev
         uvicorn.run(app, host="127.0.0.1", port=int(os.environ.get("SCMM_E2E_PORT", "5117")))
 
 

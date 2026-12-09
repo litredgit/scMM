@@ -4,6 +4,7 @@
 import json
 
 from scMM.util.lipid_annotation import annotation_store, feature_axis
+from scMM.util.observations import observation_kind
 
 
 def review_sources(project):
@@ -24,6 +25,7 @@ def review_sources(project):
                 "label": f"L0 测量根 · {key[:8]}",
                 "features": entry["data"].n_vars,
                 "quantitation_available": True,
+                "observation_kind": observation_kind(entry["data"]),
             }
             for key, entry in state["roots"].items()
         ]
@@ -49,6 +51,7 @@ def review_sources(project):
                     "label": "当前特征数据" if data.n_obs else "独立特征表",
                     "features": data.n_vars,
                     "quantitation_available": bool(data.n_obs),
+                    "observation_kind": observation_kind(data),
                 }
             )
     if default not in {source["id"] for source in sources}:
@@ -116,9 +119,10 @@ def analysis_review_source(project, data):
     }
 
 
-def analysis_annotations(project, data):
+def analysis_annotations(project, data, *, original_names=False):
     """Read active candidates from the measurement source, projected onto the branch."""
     from scMM.util.lipid_annotation import version_valid
+    from scMM.util.lipid_names import record_species
 
     source, mapping = analysis_review_source(project, data)
     if not source:
@@ -130,5 +134,6 @@ def analysis_annotations(project, data):
         return {}, None
     names = {}
     for candidate in version["candidates"]:
-        names.setdefault(candidate["feature_id"], set()).add(str(candidate.get("name", "")))
+        name = str(candidate["name"]) if original_names else record_species(candidate)
+        names.setdefault(candidate["feature_id"], set()).add(name)
     return {variable: names[peak] for variable, peak in mapping.items() if peak in names}, version

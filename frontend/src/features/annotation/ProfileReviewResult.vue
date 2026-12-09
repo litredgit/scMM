@@ -65,8 +65,13 @@ const intensity = (value?: number) => value?.toPrecision(4) ?? '—'
       · 模板偏移 {{ result.offset_ppm }} ppm
     </p>
     <div class="profile-candidates">
-      <span v-for="candidate in result.candidates" :key="candidate.candidate_id">
-        {{ candidate.feature_id }} · {{ candidate.name }} {{ candidate.adduct }} · m/z
+      <span
+        v-for="candidate in result.candidates"
+        :key="candidate.candidate_id"
+        :title="candidate.name"
+      >
+        {{ candidate.feature_id }} · {{ candidate.species || candidate.name }}
+        {{ candidate.adduct }} · m/z
         {{ candidate.mono_mz.toFixed(6) }}
       </span>
     </div>

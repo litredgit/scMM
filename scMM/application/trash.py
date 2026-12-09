@@ -210,16 +210,25 @@ class SavedItems:
             for root in sorted({self.store.root, *(folder.parent for folder in folders)}):
                 locks.enter_context(project_lock(root))
             for folder in folders:
-                locks.enter_context(project_lock(folder))
+                locks.enter_context(project_lock(folder, movable=True))
             if self.plan(plan["label"], plan["path"]) != plan:
                 raise RuntimeError("所选内容已改变，请重新预览删除计划")
             original = Path(plan["path"])
             trash = self.trash_root
             entry = trash / f"{beijing_time(compact=True)}_{uuid4().hex[:12]}"
             entry.mkdir()
-            record = {**plan, "deleted_at": utc_now(), "status": "moved"}
-            write_json(entry / "record.json", record)
-            self._transfer(original, entry / "payload")
+            record = {**plan, "deleted_at": utc_now(), "status": "transferring"}
+            payload = entry / "payload"
+            try:
+                write_json(entry / "record.json", record)
+                self._transfer(original, payload)
+            except Exception:
+                record_path = entry / "record.json"
+                if original.exists() and set(entry.iterdir()) <= {record_path}:
+                    record_path.unlink(missing_ok=True)
+                    entry.rmdir()
+                raise
+            write_json(entry / "record.json", {**record, "status": "moved"})
         return entry
 
     def list_trash(self):
@@ -246,7 +255,8 @@ class SavedItems:
 
     def restore(self, value):
         self._prepare_trash()
-        with project_lock(self.trash_root), project_lock(self.store.root):
+        with ExitStack() as locks:
+            locks.enter_context(project_lock(self.trash_root))
             entry = Path(value)
             records = {r["entry"]: r for r in self.list_trash()}
             if str(entry) not in records:
@@ -255,6 +265,7 @@ class SavedItems:
             if record.get("retention_version") == 1:
                 from .retention_cleanup import restore_cleanup
 
+                locks.enter_context(project_lock(self.store.root))
                 return restore_cleanup(self, entry, record)
             root, original = Path(record["root"]), Path(record["path"])
             if (
@@ -267,6 +278,17 @@ class SavedItems:
                 raise PermissionError("恢复路径越过存储根目录")
             if any(p.is_symlink() for p in (original, *original.parents)):
                 raise PermissionError("恢复路径含符号链接")
+            folders = [
+                parent
+                for parent in original.parents
+                if parent.is_relative_to(root) and (parent / "project.json").is_file()
+            ]
+            if record["kind"] == "项目":
+                folders.append(original)
+            for parent in sorted({self.store.root, *(folder.parent for folder in folders)}):
+                locks.enter_context(project_lock(parent))
+            for folder in sorted(folders):
+                locks.enter_context(project_lock(folder, movable=True))
             if original.exists():
                 raise FileExistsError("原路径已有同名内容，不能覆盖；请先处理冲突")
             if not original.parent.is_dir():
@@ -332,7 +354,7 @@ class SavedItems:
             for root in sorted({self.store.root, *(folder.parent for folder in folders)}):
                 locks.enter_context(project_lock(root))
             for folder in folders:
-                locks.enter_context(project_lock(folder))
+                locks.enter_context(project_lock(folder, movable=True))
             entries = sorted(p for p in self.trash_root.iterdir() if p.name != ".project.lock")
             plans = []
             for entry in entries:
@@ -341,6 +363,8 @@ class SavedItems:
                     record = json.loads(record_path.read_text(encoding="utf-8"))
                     if not isinstance(record, dict):
                         raise ValueError("回收记录无法核实，请先检查回收区")
+                    if record.get("status") == "transferring":
+                        raise RuntimeError("存在未完成的转移，请先核对并恢复回收条目")
                     if record.get("retention_version") == 1 and record.get("status") not in {
                         "moved",
                         "restored",

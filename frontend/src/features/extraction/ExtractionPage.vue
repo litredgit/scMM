@@ -1,11 +1,12 @@
 <script setup lang="ts">
+import { useCellPreview } from '../raw/composables/useCellPreview'
 import ProcessingFields from '../raw/ProcessingFields.vue'
 import MatrixDownload from '../../components/MatrixDownload.vue'
 import { formatTime } from '../../help/time'
 import { displayName } from '../../help/labels'
 import { useViewState } from '../../api/viewState'
 import { serialPolling } from '../../api/polling'
-import { useReadScope } from '../../api/readScope'
+import { useWorkspaceReads } from '../../api/workspaceReads'
 import {
   ref,
   shallowRef,
@@ -19,6 +20,7 @@ import {
 import type { Batch, Figure } from '../../api/types'
 import { useWorkspace } from '../../stores/workspace'
 import PlotView from '../../components/PlotView.vue'
+import CellWindowPlot from '../spectra/CellWindowPlot.vue'
 import TrashAction from '../../components/TrashAction.vue'
 import BatchComparison from './BatchComparison.vue'
 import BatchSpectrum from './BatchSpectrum.vue'
@@ -39,16 +41,13 @@ const counts = computed(() => {
 const signalSample = ref(''),
   signalFigure = shallowRef<Figure>()
 async function loadSignal() {
-  const accept = signalScope.begin()
-  const result = await store.inspect<{ value: { figure: Figure } }>(
-    '/extraction/signal',
-    {
+  const result = await signalScope.run((read) =>
+    read<{ value: { figure: Figure } }>('/extraction/signal', {
       path: path.value,
       sample_id: signalSample.value,
-    },
-    accept,
+    }),
   )
-  if (accept() && result) signalFigure.value = result.value.figure
+  if (result) signalFigure.value = result.value.figure
 }
 
 const batchList = ref<Batch[]>([]),
@@ -56,12 +55,150 @@ const batchList = ref<Batch[]>([]),
   included = ref<string[]>([]),
   checked = ref<Record<string, unknown>>(),
   figures = shallowRef<Figure[]>([])
-const signalScope = useReadScope(() => [
-  store.current?.workspace_id,
-  store.project?.path,
-  path.value,
-  signalSample.value,
-])
+const preparations = ref<Batch[]>([])
+const prepared = computed(() => preparations.value[0])
+const featureDecisions = ref<Record<string, Record<string, number[]>>>({})
+const excluded = computed({
+  get: () => featureDecisions.value[prepared.value?.path ?? ''] ?? {},
+  set: (value) => {
+    if (prepared.value)
+      featureDecisions.value = { ...featureDecisions.value, [prepared.value.path]: value }
+  },
+})
+const zeroPercent = ref<number | ''>('')
+const zeroLimit = computed(() => (zeroPercent.value === '' ? null : zeroPercent.value / 100))
+const zeroLimitValid = computed(
+  () => zeroLimit.value === null || (zeroLimit.value >= 0 && zeroLimit.value <= 1),
+)
+const previewSample = ref('')
+const previewFigure = shallowRef<Figure>()
+const previewable = computed(
+  () =>
+    prepared.value?.samples.filter(
+      (row) =>
+        row.status === 'prepared' && (prepared.value?.spectrum_sha256 || row.spectrum_sha256),
+    ) ?? [],
+)
+watch(previewable, (rows) => {
+  if (!rows.some((row) => row.id === previewSample.value)) previewSample.value = rows[0]?.id ?? ''
+})
+const cellPreview = useCellPreview({
+  sample: previewSample,
+  preparation: () => ({
+    prepared_path: prepared.value?.path,
+    excluded: excluded.value,
+    max_zero_frac: zeroLimit.value,
+  }),
+  invalidate: () => {
+    previewFigure.value = undefined
+  },
+  collected: (result) => {
+    previewFigure.value = result.figure
+  },
+})
+const { job: previewJob, jobNote: previewNote, startPreview } = cellPreview
+watch(
+  [previewSample, excluded, zeroLimit, () => prepared.value?.path, () => store.project?.path],
+  cellPreview.edited,
+)
+
+const spectrumFields = [
+  'mz_min',
+  'mz_max',
+  'rt_range',
+  'frame_range',
+  'resolution',
+  'resample_points_per_fwhm',
+  'ms_peak_snr_threshold',
+]
+const spectrumSettingsSample = ref('')
+const spectrumParameters = ref<Record<string, unknown>>({})
+const sampleSpectrumFields = computed(() =>
+  spectrumSettingsSample.value && store.project?.manifest.feature_strategy !== 'independent'
+    ? ['rt_range', 'frame_range']
+    : spectrumFields,
+)
+watch(
+  () => store.project?.path,
+  () => {
+    spectrumSettingsSample.value = ''
+  },
+)
+const spectrumSettingsScope = useWorkspaceReads(
+  () => spectrumSettingsSample.value,
+  () => void loadSpectrumParameters(),
+)
+const { loading: loadingSpectrumParameters, error: spectrumParameterError } = spectrumSettingsScope
+const spectrumConfiguration = computed(() => {
+  const manifest = store.project?.manifest
+  if (!manifest) return ''
+  const fields = (values: Record<string, unknown>) => spectrumFields.map((key) => values[key])
+  return JSON.stringify([
+    manifest.feature_strategy,
+    manifest.feature_list_id,
+    manifest.auto_ranges,
+    fields(manifest.parameters),
+    manifest.samples.map((sample) => [
+      sample.id,
+      sample.path,
+      fields(sample.parameters ?? manifest.parameters),
+    ]),
+  ])
+})
+const preparationConfigurations = ref<Record<string, string>>({})
+const preparationStale = computed(() => {
+  const key = prepared.value?.path
+  return (
+    !!key &&
+    key in preparationConfigurations.value &&
+    preparationConfigurations.value[key] !== spectrumConfiguration.value
+  )
+})
+watch(
+  () => prepared.value?.path,
+  (key) => {
+    if (key && !(key in preparationConfigurations.value))
+      preparationConfigurations.value = {
+        ...preparationConfigurations.value,
+        [key]: spectrumConfiguration.value,
+      }
+  },
+)
+async function loadSpectrumParameters() {
+  spectrumParameters.value = {}
+  if (!store.project) return
+  const query = spectrumSettingsSample.value
+    ? '?' + new URLSearchParams({ sample_id: spectrumSettingsSample.value })
+    : ''
+  const values = await spectrumSettingsScope.run((read) =>
+    read<Record<string, unknown>>('/parameters' + query),
+  )
+  if (values) spectrumParameters.value = values
+}
+watch(
+  () => [store.project?.path, spectrumSettingsSample.value, store.current?.revision],
+  loadSpectrumParameters,
+  { immediate: true },
+)
+async function applySpectrumParameters() {
+  if (loadingSpectrumParameters.value || !Object.keys(spectrumParameters.value).length) return
+  await store.mutate(
+    '/parameters',
+    {
+      sample_id: spectrumSettingsSample.value || null,
+      parameters: spectrumParameters.value,
+    },
+    'PUT',
+    '合谱参数已应用，请生成叠加谱。',
+  )
+}
+const signalScope = useWorkspaceReads(
+  () => [path.value, signalSample.value],
+  () => {
+    if (signalSample.value && !signalFigure.value) void loadSignal()
+  },
+)
+const { loading: signalLoading, error: signalError } = signalScope
 const checkedSamples = computed(
   () =>
     (checked.value?.samples ?? []) as {
@@ -93,7 +230,9 @@ function clearSelection() {
   rememberSelection()
 }
 const selected = computed(() => batchList.value.find((b) => b.path === path.value))
-const active = computed(() => batchList.value.some((b) => ['queued', 'running'].includes(b.status)))
+const active = computed(() =>
+  [...batchList.value, ...preparations.value].some((b) => ['queued', 'running'].includes(b.status)),
+)
 function label(status: string) {
   return (
     (
@@ -115,11 +254,13 @@ async function refresh(isCurrent: () => boolean) {
   if (!store.project) return
   const result = await store.refreshBatches()
   if (result && isCurrent()) {
-    batchList.value = result
+    preparations.value = result.filter((batch) => batch.prepare_only)
+    const extractions = result.filter((batch) => !batch.prepare_only)
+    batchList.value = extractions
     const running = result.find((b) => ['queued', 'running'].includes(b.status))
     if (running) store.task = `提取：${running.message}`
     else if (store.task.startsWith('提取：')) store.task = '提取已结束，等待人工审核'
-    if (!result.some((b) => b.path === path.value)) path.value = result[0]?.path ?? ''
+    if (!extractions.some((b) => b.path === path.value)) path.value = extractions[0]?.path ?? ''
     const batch = selected.value
     if (
       batch &&
@@ -146,6 +287,9 @@ watch(
     checked.value = undefined
     figures.value = []
     batchList.value = []
+    preparations.value = []
+    zeroPercent.value = ''
+    featureDecisions.value = {}
     void polling.refresh()
   },
   { immediate: true },
@@ -196,11 +340,29 @@ async function start(retry = false) {
 async function submitExtraction(retry = false) {
   const result = await store.command<{ path: string }>('/extraction/start', {
     retry_path: retry ? path.value : null,
+    ...(!retry && {
+      prepared_path: prepared.value?.path,
+      excluded: excluded.value,
+      max_zero_frac: zeroLimit.value,
+    }),
   })
   if (result) {
     await polling.refresh()
     path.value = result.path
   }
+}
+async function prepareSpectrum() {
+  const result = await store.command<{ path: string }>('/extraction/start', { prepare_only: true })
+  if (result) {
+    preparationConfigurations.value = {
+      ...preparationConfigurations.value,
+      [result.path]: spectrumConfiguration.value,
+    }
+    await polling.refresh()
+  }
+}
+async function stopPreparation() {
+  if (prepared.value) await store.mutate('/extraction/stop', { path: prepared.value.path })
 }
 async function review(compare = false) {
   await store.analysisTransaction(async (api) => {
@@ -243,7 +405,11 @@ async function applyAndStart() {
       await api.mutate('/parameters/rows', { edits }, 'PUT')
       markApplied(edits)
       preflightStale.value = true
-      const result = await api.command<{ path: string }>('/extraction/start', { retry_path: null })
+      const result = await api.command<{ path: string }>('/extraction/start', {
+        prepared_path: prepared.value?.path,
+        excluded: excluded.value,
+        max_zero_frac: zeroLimit.value,
+      })
       if (result) path.value = result.path
     } finally {
       applyingParameters.value = false
@@ -258,17 +424,13 @@ function markApplied(edits: Record<string, unknown>) {
 const comparisonPage = ref(0)
 const compareParameters = ref(false)
 const parameterSections = [
-  { title: '参考与提取范围', fields: ['ref_mz', 'mz_min', 'mz_max', 'rt_range', 'frame_range'] },
+  { title: '参考离子', fields: ['ref_mz', 'reference_mz', 'reference_mode', 'reference_ppm_tol'] },
   {
     title: '细胞识别与噪声',
     fields: ['cell_snr', 'cell_min_signal', 'baseline_filter_size', 'noise_window'],
   },
   { title: '特征保留', fields: ['feature_snr_threshold', 'max_zero_frac'] },
-  { title: '多参考离子', fields: ['reference_mz', 'reference_mode', 'reference_ppm_tol'] },
-  {
-    title: '合谱与对齐',
-    fields: ['ppm_tol', 'resolution', 'resample_points_per_fwhm', 'ms_peak_snr_threshold'],
-  },
+  { title: '定量匹配', fields: ['ppm_tol'] },
   { title: '计算资源', fields: ['n_jobs', 'feature_block_size'] },
 ]
 const comparisonSection = ref(parameterSections[0]!.title)
@@ -363,6 +525,9 @@ useViewState('extraction', {
   preflightStale,
   signalSample,
   selections,
+  featureDecisions,
+  preparationConfigurations,
+  zeroPercent,
 })
 </script>
 <template>
@@ -370,178 +535,120 @@ useViewState('extraction', {
     <div class="page-title">
       <div>
         <h1>提取</h1>
-        <p>检查完整参数，启动后台批次；结束后人工选择纳入样本。</p>
       </div>
     </div>
-    <div class="card batch-task-panel">
-      <div class="section-heading">
-        <h2>项目任务</h2>
-      </div>
-      <div class="batch-toolbar">
-        <label class="field"
-          ><FieldLabel name="处理批次" /><select
-            aria-label="处理批次"
-            v-model="path"
-            :disabled="store.busy"
-          >
-            <option value="" disabled>暂无批次</option>
-            <option v-for="b in batchList" :key="b.path" :value="b.path">
-              {{ formatTime(b.created_at) }} · {{ label(b.status) }} ·
-              {{ b.path.split('/').at(-2) }}
-            </option>
-          </select></label
-        >
-        <button @click="polling.refresh()" :disabled="store.busy" class="preview">刷新批次</button>
-        <MatrixDownload
-          v-if="selected"
-          :key="`${path}:${selected.status}`"
-          source="extracted"
-          compact
-          :batch-path="path"
-          embedded
-        />
-        <template v-if="selected">
-          <TrashAction
-            :path="selected.path.slice(0, -'/state.json'.length)"
-            scope="batches"
-            :disabled="active"
-            @changed="polling.refresh()"
-          />
-          <div class="actions">
-            <button
-              class="restore"
-              :disabled="store.busy || !['queued', 'running'].includes(selected.status)"
-              @click="store.mutate('/extraction/stop', { path })"
-            >
-              完成当前样本后停止</button
-            ><button
-              class="save"
-              :disabled="store.busy"
-              @click="store.download('batch_log', 'worker.log', path)"
-            >
-              下载完整任务日志
-            </button>
-          </div>
-        </template>
-      </div>
-      <template v-if="selected"
-        ><p role="status">{{ label(selected.status) }} · {{ selected.message }}</p>
-        <section class="batch-review" aria-label="样本审核">
-          <h3>审核纳入样本</h3>
-          <p class="muted">先核对信号和 QC。点击「建立当前数据集」纳入已选样本。</p>
-          <div class="actions batch-review-selection">
-            <p>已选择 {{ included.length }} / {{ counts.success }} 个成功样本</p>
-            <button class="preview" :disabled="store.busy || active" @click="selectAllSuccesses">
-              全选成功样本
-            </button>
-            <button :disabled="store.busy || active || !included.length" @click="clearSelection">
-              清空选择
-            </button>
-          </div>
-          <div class="table-scroll batch-sample-table" :class="{ 'signal-expanded': signalSample }">
-            <table>
-              <thead>
-                <tr>
-                  <th scope="col" class="batch-include">纳入</th>
-                  <th scope="col">样本</th>
-                  <th scope="col">状态</th>
-                  <th scope="col" class="batch-count">细胞</th>
-                  <th scope="col" class="batch-count">特征</th>
-                  <th scope="col">错误</th>
-                  <th scope="col">信号</th>
-                </tr>
-              </thead>
-              <tbody>
-                <template v-for="s in selected.samples" :key="s.id"
-                  ><tr>
-                    <td class="batch-include">
-                      <input
-                        v-if="s.status === 'succeeded'"
-                        v-model="included"
-                        :aria-label="`${s.name} · ${s.cells} 细胞`"
-                        type="checkbox"
-                        :value="s.id"
-                        :disabled="store.busy || ['queued', 'running'].includes(selected.status)"
-                        @change="rememberSelection"
-                      />
-                      <span v-else aria-hidden="true">—</span>
-                    </td>
-                    <td>{{ s.name }}</td>
-                    <td>
-                      <span class="batch-row-state" :data-status="s.status">{{
-                        label(s.status)
-                      }}</span>
-                    </td>
-                    <td class="batch-count">{{ s.cells ?? '—' }}</td>
-                    <td class="batch-count">{{ s.features ?? '—' }}</td>
-                    <td>{{ s.error || '—' }}</td>
-                    <td>
-                      <button
-                        class="preview"
-                        :disabled="store.busy || s.status !== 'succeeded'"
-                        :aria-expanded="signalSample === s.id"
-                        @click="showSignal(s.id)"
-                      >
-                        {{ signalSample === s.id ? '收起信号' : '查看信号' }}
-                      </button>
-                    </td>
-                  </tr>
-                  <tr v-if="signalSample === s.id && signalFigure">
-                    <td colspan="7">
-                      <div class="actions">
-                        <RouterLink :to="{ path: '/raw', query: { sample: s.id, panel: 'signal' } }"
-                          >在预览中查看 TIC、EIC 与单扫描 →</RouterLink
-                        >
-                      </div>
-                      <PlotView :figure="signalFigure" name="extraction-signal" />
-                    </td>
-                  </tr>
-                </template>
-              </tbody>
-            </table>
-          </div>
-          <p v-if="reviewPhase" role="status">{{ reviewPhase }}</p>
-          <div class="actions batch-review-actions">
-            <button
-              class="preview"
-              :disabled="
-                store.busy || !included.length || ['queued', 'running'].includes(selected.status)
-              "
-              @click="review(true)"
-            >
-              比较所选成功样本的 QC</button
-            ><button
-              class="primary"
-              :disabled="
-                store.busy || !included.length || ['queued', 'running'].includes(selected.status)
-              "
-              @click="review()"
-            >
-              建立当前数据集
-            </button>
-          </div>
-          <BatchSpectrum
-            v-if="!['queued', 'running'].includes(selected.status)"
-            :key="selected.path"
-            :batch="selected"
-          />
-          <PlotView
-            v-for="(figure, i) in figures"
-            :key="i"
-            :figure="figure"
-            :name="`batch-qc-${i}`"
-          />
-        </section>
-      </template>
-
-      <p v-else class="muted">尚无处理批次。可先前往原始谱页面检查信号与参数。</p>
-    </div>
-    <BatchComparison :batches="batchList" :selected="path" />
     <details class="card extraction-preparation" :open="!selected">
-      <summary>处理准备 · 新建或重试批次</summary>
-      <p>{{ store.project.manifest.samples.length }} 个样本</p>
+      <summary>新建提取批次</summary>
+      <h3>1. 叠加谱与选峰</h3>
       <FeatureSource v-model:pending="featureSourcePending" :active="active" />
+      <details>
+        <summary>合谱与寻峰参数</summary>
+        <label>
+          应用范围
+          <select v-model="spectrumSettingsSample">
+            <option value="">项目默认</option>
+            <option
+              v-for="sample in store.project.manifest.samples"
+              :key="sample.id"
+              :value="sample.id"
+            >
+              {{ sample.name }}
+            </option>
+          </select>
+        </label>
+        <ProcessingFields
+          v-model="spectrumParameters"
+          :fields="sampleSpectrumFields"
+          :disabled="store.busy || active"
+          aria-prefix="叠加谱"
+        />
+        <p v-if="loadingSpectrumParameters" role="status">正在读取合谱参数…</p>
+        <p v-if="spectrumParameterError" role="alert">
+          {{ spectrumParameterError }}
+          <button class="preview" @click="loadSpectrumParameters">重试</button>
+        </p>
+        <button
+          class="save"
+          :disabled="
+            store.busy ||
+            active ||
+            loadingSpectrumParameters ||
+            !Object.keys(spectrumParameters).length
+          "
+          @click="applySpectrumParameters"
+        >
+          应用合谱参数
+        </button>
+      </details>
       <div class="actions">
+        <button
+          class="primary"
+          :disabled="
+            store.busy ||
+            active ||
+            featureSourcePending ||
+            !!pendingCount ||
+            !store.project.manifest.samples.length
+          "
+          @click="prepareSpectrum"
+        >
+          生成叠加谱
+        </button>
+        <span v-if="prepared" role="status">{{ prepared.message }}</span>
+        <button
+          v-if="prepared && ['queued', 'running'].includes(prepared.status)"
+          :disabled="store.busy || prepared.stop_requested"
+          @click="stopPreparation"
+        >
+          停止合谱
+        </button>
+      </div>
+      <BatchSpectrum
+        v-if="prepared?.status === 'completed'"
+        :key="prepared.path"
+        :batch="prepared"
+        v-model:excluded="excluded"
+      />
+      <h3>2. 按所选峰提取细胞</h3>
+      <p v-if="preparationStale" class="state-note">合谱输入已变更，请重新生成叠加谱。</p>
+      <div v-if="previewable.length" class="actions">
+        <label
+          >预览样本
+          <select v-model="previewSample" aria-label="提取预览样本">
+            <option v-for="row in previewable" :key="row.id" :value="row.id">{{ row.name }}</option>
+          </select>
+        </label>
+        <button
+          class="preview"
+          :disabled="
+            store.busy ||
+            !!previewJob ||
+            !!pendingCount ||
+            preparationStale ||
+            featureSourcePending ||
+            !zeroLimitValid
+          "
+          @click="startPreview"
+        >
+          按所选峰预览细胞
+        </button>
+        <button v-if="previewFigure" @click="previewFigure = undefined">收起预览</button>
+        <span v-if="previewNote" role="status">{{ previewNote }}</span>
+      </div>
+      <CellWindowPlot v-if="previewFigure" :figure="previewFigure" name="extraction-cell-preview" />
+      <div class="actions">
+        <label class="inline-field"
+          >最大允许零值比例 (%)
+          <input
+            v-model.number="zeroPercent"
+            aria-label="本批次最大允许零值比例"
+            type="number"
+            min="0"
+            max="100"
+            step="any"
+            placeholder="沿用样本设置"
+          />
+        </label>
         <button
           class="preview"
           :disabled="store.busy || featureSourcePending || !store.project.manifest.samples.length"
@@ -555,6 +662,9 @@ useViewState('extraction', {
             active ||
             featureSourcePending ||
             !!pendingCount ||
+            !zeroLimitValid ||
+            preparationStale ||
+            prepared?.status !== 'completed' ||
             !store.project.manifest.samples.some((sample) => sample.path)
           "
           @click="start()"
@@ -571,19 +681,22 @@ useViewState('extraction', {
           <span role="status">{{ pendingCount }} 个样本的参数待应用</span>
           <button
             class="primary"
-            :disabled="store.busy || active || featureSourcePending"
+            :disabled="
+              store.busy ||
+              active ||
+              featureSourcePending ||
+              preparationStale ||
+              prepared?.status !== 'completed' ||
+              !zeroLimitValid
+            "
             @click="applyAndStart"
           >
             应用并开始提取
           </button>
         </template>
       </div>
-      <p class="page-note">
-        开始或重试先预检并完整保存项目：已有当前矩阵时也会生成新快照，再将逐样本结果写入 processing
-        批次目录。停止仅阻止后续样本；审核建立的数据仍需主动保存。
-      </p>
       <template v-if="checked"
-        ><h3>逐样本完整参数</h3>
+        ><h3>逐样本细胞提取参数</h3>
         <div class="actions parameter-display">
           <button :aria-pressed="!compareParameters" @click="compareParameters = false">
             逐样本编辑
@@ -707,6 +820,173 @@ useViewState('extraction', {
         <PreflightSamples :samples="checkedSamples"
       /></template>
     </details>
+    <div class="card batch-task-panel">
+      <div class="section-heading">
+        <h2>项目任务</h2>
+      </div>
+      <div class="batch-toolbar">
+        <label class="field"
+          ><FieldLabel name="处理批次" /><select
+            aria-label="处理批次"
+            v-model="path"
+            :disabled="store.busy"
+          >
+            <option value="" disabled>暂无批次</option>
+            <option v-for="b in batchList" :key="b.path" :value="b.path">
+              {{ formatTime(b.created_at) }} · {{ label(b.status) }} ·
+              {{ b.path.split('/').at(-2) }}
+            </option>
+          </select></label
+        >
+        <button @click="polling.refresh()" :disabled="store.busy" class="preview">刷新批次</button>
+        <MatrixDownload
+          v-if="selected"
+          :key="`${path}:${selected.status}`"
+          source="extracted"
+          compact
+          :batch-path="path"
+          embedded
+        />
+        <template v-if="selected">
+          <TrashAction
+            :path="selected.path.slice(0, -'/state.json'.length)"
+            scope="batches"
+            :disabled="active"
+            @changed="polling.refresh()"
+          />
+          <div class="actions">
+            <button
+              class="restore"
+              :disabled="store.busy || !['queued', 'running'].includes(selected.status)"
+              @click="store.mutate('/extraction/stop', { path })"
+            >
+              完成当前样本后停止</button
+            ><button
+              class="save"
+              :disabled="store.busy"
+              @click="store.download('batch_log', 'worker.log', path)"
+            >
+              下载完整任务日志
+            </button>
+          </div>
+        </template>
+      </div>
+      <template v-if="selected"
+        ><p role="status">{{ label(selected.status) }} · {{ selected.message }}</p>
+        <section class="batch-review" aria-label="样本审核">
+          <h3>审核纳入样本</h3>
+          <p class="muted">先核对信号和 QC。点击「建立当前数据集」纳入已选样本。</p>
+          <div class="actions batch-review-selection">
+            <p>已选择 {{ included.length }} / {{ counts.success }} 个成功样本</p>
+            <button class="preview" :disabled="store.busy || active" @click="selectAllSuccesses">
+              全选成功样本
+            </button>
+            <button :disabled="store.busy || active || !included.length" @click="clearSelection">
+              清空选择
+            </button>
+          </div>
+          <div class="table-scroll batch-sample-table" :class="{ 'signal-expanded': signalSample }">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col" class="batch-include">纳入</th>
+                  <th scope="col">样本</th>
+                  <th scope="col">状态</th>
+                  <th scope="col" class="batch-count">细胞</th>
+                  <th scope="col" class="batch-count">特征</th>
+                  <th scope="col">错误</th>
+                  <th scope="col">信号</th>
+                </tr>
+              </thead>
+              <tbody>
+                <template v-for="s in selected.samples" :key="s.id"
+                  ><tr>
+                    <td class="batch-include">
+                      <input
+                        v-if="s.status === 'succeeded'"
+                        v-model="included"
+                        :aria-label="`${s.name} · ${s.cells} 细胞`"
+                        type="checkbox"
+                        :value="s.id"
+                        :disabled="store.busy || ['queued', 'running'].includes(selected.status)"
+                        @change="rememberSelection"
+                      />
+                      <span v-else aria-hidden="true">—</span>
+                    </td>
+                    <td>{{ s.name }}</td>
+                    <td>
+                      <span class="batch-row-state" :data-status="s.status">{{
+                        label(s.status)
+                      }}</span>
+                    </td>
+                    <td class="batch-count">{{ s.cells ?? '—' }}</td>
+                    <td class="batch-count">{{ s.features ?? '—' }}</td>
+                    <td>{{ s.error || '—' }}</td>
+                    <td>
+                      <button
+                        class="preview"
+                        :disabled="store.busy || s.status !== 'succeeded'"
+                        :aria-expanded="signalSample === s.id"
+                        @click="showSignal(s.id)"
+                      >
+                        {{ signalSample === s.id ? '收起信号' : '查看信号' }}
+                      </button>
+                    </td>
+                  </tr>
+                  <tr v-if="signalSample === s.id">
+                    <td colspan="7">
+                      <p v-if="signalLoading" role="status">正在读取信号…</p>
+                      <p v-if="signalError" role="alert">
+                        {{ signalError }} <button class="preview" @click="loadSignal">重试</button>
+                      </p>
+                      <CellWindowPlot
+                        v-if="signalFigure"
+                        :figure="signalFigure"
+                        name="extraction-signal"
+                      />
+                    </td>
+                  </tr>
+                </template>
+              </tbody>
+            </table>
+          </div>
+          <p v-if="reviewPhase" role="status">{{ reviewPhase }}</p>
+          <div class="actions batch-review-actions">
+            <button
+              class="preview"
+              :disabled="
+                store.busy || !included.length || ['queued', 'running'].includes(selected.status)
+              "
+              @click="review(true)"
+            >
+              比较所选成功样本的 QC</button
+            ><button
+              class="primary"
+              :disabled="
+                store.busy || !included.length || ['queued', 'running'].includes(selected.status)
+              "
+              @click="review()"
+            >
+              建立当前数据集
+            </button>
+          </div>
+          <BatchSpectrum
+            v-if="!['queued', 'running'].includes(selected.status)"
+            :key="selected.path"
+            :batch="selected"
+          />
+          <PlotView
+            v-for="(figure, i) in figures"
+            :key="i"
+            :figure="figure"
+            :name="`batch-qc-${i}`"
+          />
+        </section>
+      </template>
+
+      <p v-else class="muted">尚无处理批次。可先前往原始谱页面检查信号与参数。</p>
+    </div>
+    <BatchComparison :batches="batchList" :selected="path" />
   </section>
   <div v-else class="card empty-state">
     <h1>请先打开项目</h1>

@@ -55,7 +55,7 @@ test('raw overlap and acquisition MS2 stay traceable through the desktop review 
   await dialog.getByRole('button', { name: '运行并记录复核' }).click()
   await expect(dialog).toContainText('scan=47')
   await expect(dialog).toContainText('8.94 mDa')
-  await expect(dialog).toContainText('PC 16:0/18:2')
+  await expect(dialog).toContainText('PC(34:2)')
   await expect(dialog.locator('.js-plotly-plot')).toBeInViewport({ ratio: 0.95 })
   await dialog.getByRole('link', { name: /打开证据记录/ }).click()
   await expect(page.getByRole('region', { name: '原始谱复核结果' })).toContainText('scan=47')
@@ -145,7 +145,7 @@ test('complete feature spectrum is selectable before candidate search, including
   await expect(spectrum.getByText('此位置有 2 个可选峰')).toBeVisible()
   await spectrum.getByRole('button', { name: /^second · m\/z/ }).click()
   await expect(spectrum.locator('.selected-peak')).toContainText('选中 second')
-  await spectrum.getByLabel('定位峰').fill('first')
+  await spectrum.getByRole('searchbox', { name: '定位峰' }).fill('first')
   await expect(spectrum.getByText('当前峰在列表筛选范围之外。')).toBeVisible()
   await spectrum.getByRole('button', { name: '恢复全谱', exact: true }).click()
   await expect(spectrum.locator('.selected-peak')).toContainText('选中 second')
@@ -187,7 +187,7 @@ test('standalone feature annotation uses mammalian preset and persists reviewed 
   await expect(spectrum).toContainText('没有实测强度')
   await expect(spectrum.getByLabel('谱图强度显示')).toBeDisabled()
   await peak(page, 'mc').click()
-  await expect(spectrum.locator('.selected-peak')).toContainText('SPB19:0;O2')
+  await expect(spectrum.locator('.selected-peak')).toContainText('SPB(19:0;O2)')
   await expect(spectrum.locator('.selected-peak')).toContainText('MS2: Not supplied')
   await page.getByLabel('人工注释名称', { exact: true }).fill('人工名称保留原文')
   await page.getByRole('button', { name: '保存人工指定', exact: true }).click()
@@ -264,6 +264,11 @@ test('clicking an observed peak links the candidate table and spectrum review co
   const spectrum = page.getByRole('region', { name: '谱图注释与关联峰' })
   const chart = spectrum.locator('.js-plotly-plot')
   await expect(chart).toContainText('Full feature spectrum')
+  const peakRows = spectrum.locator('.peak-items button')
+  await expect(peakRows.nth(1)).toContainText('f_na')
+  await spectrum.getByLabel('定位峰排序').selectOption('mz')
+  await expect(peakRows.nth(1)).toContainText('f_iso')
+  await spectrum.getByLabel('定位峰排序').selectOption('intensity')
   await chart.evaluate((element) => element.setAttribute('data-review-plot', 'mounted'))
   await chart.locator('.scatterlayer .trace .points path.point').first().click({ force: true })
   await expect(peak(page, 'f_h')).toHaveAttribute('aria-pressed', 'true')
@@ -279,6 +284,45 @@ test('clicking an observed peak links the candidate table and spectrum review co
   await page.getByLabel('人工注释名称', { exact: true }).fill('Reviewed candidate')
   await page.getByRole('button', { name: '保存人工指定', exact: true }).click()
   await expect(spectrum.locator('.selected-peak')).toContainText('Reviewed candidate')
+  await spectrum.getByLabel('峰标签范围').selectOption('none')
+  await expect(
+    chart.locator('.annotation-text').filter({ hasText: 'Reviewed candidate' }),
+  ).toHaveCount(0)
+  await spectrum.getByLabel('峰标签范围').selectOption('confirmed')
+  await expect(
+    chart.locator('.annotation-text').filter({ hasText: 'Reviewed candidate' }).first(),
+  ).toBeVisible()
+  let requestStarted!: () => void
+  let releaseRead!: () => void
+  const pendingRead = new Promise<void>((resolve) => {
+    requestStarted = resolve
+  })
+  const slowRead = new Promise<void>((resolve) => {
+    releaseRead = resolve
+  })
+  await page.route('**/lipids/spectrum/cells', async (route) => {
+    if (route.request().postDataJSON().order === 'intensity') {
+      requestStarted()
+      await slowRead
+    }
+    await route.continue().catch(() => {})
+  })
+  await spectrum.getByRole('button', { name: '细胞分布与谱图' }).click()
+  const distribution = spectrum.getByRole('region', { name: '细胞强度分布' })
+  await pendingRead
+  try {
+    await distribution.getByLabel('细胞排序').selectOption('time')
+    await expect(distribution.getByText(/中位数/)).toBeVisible()
+  } finally {
+    releaseRead()
+  }
+  await expect(distribution.getByText(/中位数/)).toBeVisible()
+  await distribution.getByRole('table').getByRole('button').first().click()
+  await expect(
+    distribution.getByRole('region', { name: '所选细胞质谱' }).locator('.js-plotly-plot'),
+  ).toBeVisible()
+  await spectrum.getByRole('button', { name: '细胞分布与谱图' }).click()
+  await spectrum.getByLabel('峰标签范围').selectOption('all')
   await spectrum.getByLabel('谱图强度显示').selectOption('true')
   await expect(chart).toContainText('Relative Abundance (%)')
   await expect(chart).toContainText('NL:')
@@ -341,7 +385,8 @@ test('an imported matrix with unknown intensity provenance can run mass-only ann
   await expect(spectrum.locator('.js-plotly-plot')).toBeVisible()
   await expect(spectrum.locator('.js-plotly-plot')).toContainText('Mean matrix value')
   await expect(spectrum.getByLabel('谱图强度显示')).toBeDisabled()
+  await expect(spectrum.getByRole('button', { name: '细胞分布与谱图' })).toBeDisabled()
   await peak(page, '316.320225793').click()
-  await expect(spectrum.locator('.selected-peak')).toContainText('SPB19:0;O2')
+  await expect(spectrum.locator('.selected-peak')).toContainText('SPB(19:0;O2)')
   await expect(page.getByRole('alert')).toHaveCount(0)
 })

@@ -3,7 +3,7 @@ import { ref, watch } from 'vue'
 import { useWorkspace } from '../stores/workspace'
 import { request } from '../api/client'
 import { workspaceBlob } from '../api/workspaceDownload'
-import { openCsvExport } from '../api/csvExport'
+import { openCsvExport, type CellSelection } from '../api/csvExport'
 const props = defineProps<{
   source: 'extracted' | 'current'
   batchPath?: string
@@ -74,6 +74,24 @@ function download() {
     store.current?.revision === snapshot.revision &&
     props.source === source &&
     props.batchPath === batchPath
+  const load = (
+    selectedLabels: Record<string, string>,
+    signal: AbortSignal,
+    preview?: CellSelection,
+  ) =>
+    workspaceBlob('/results/matrix/download', {
+      workspace: snapshot.workspace_id,
+      method: 'POST',
+      body: {
+        revision: snapshot.revision,
+        source,
+        batch_path: batchPath ?? null,
+        labels: selectedLabels,
+        preview,
+      },
+      signal,
+      isCurrent,
+    })
   openCsvExport({
     filename: source === 'extracted' ? 'extracted-matrix.csv' : 'preprocessed-matrix.csv',
     isCurrent,
@@ -82,19 +100,9 @@ function download() {
     onLabels: (value) => {
       labels.value = value
     },
-    load: (selectedLabels, signal) =>
-      workspaceBlob('/results/matrix/download', {
-        workspace: snapshot.workspace_id,
-        method: 'POST',
-        body: {
-          revision: snapshot.revision,
-          source,
-          batch_path: batchPath ?? null,
-          labels: selectedLabels,
-        },
-        signal,
-        isCurrent,
-      }),
+    matrix: true,
+    load,
+    quick: load,
   })
 }
 </script>

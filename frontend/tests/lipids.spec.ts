@@ -51,9 +51,14 @@ test('lipid rules, isotope review, filtered adduct CSV and saved versions', asyn
   await rulePreview.getByRole('button', { name: '规则下一页', exact: true }).click()
   await expect(rulePreview.getByRole('row')).toHaveCount(29)
   await expect(rulePreview.getByRole('button', { name: '规则下一页', exact: true })).toBeDisabled()
+  const additional = panel.getByLabel('附加注释数据库')
+  await panel.getByText('附加数据库（可多选）', { exact: true }).click()
+  await additional.selectOption('preset:algae')
   await page.getByLabel('脂质 polarity', { exact: true }).selectOption('neg')
+  await expect(additional).toHaveValues([])
   await expect(panel.getByLabel('[M-H]-', { exact: true })).toBeChecked()
   await page.getByLabel('脂质 polarity', { exact: true }).selectOption('pos')
+  await expect(panel.getByLabel('[M+H-H2O]+', { exact: true })).not.toBeChecked()
   const content = JSON.stringify({
     schema_version: 1,
     name: 'browser custom',
@@ -80,14 +85,27 @@ test('lipid rules, isotope review, filtered adduct CSV and saved versions', asyn
   await panel.getByLabel('min_joint_cells', { exact: true }).fill('10')
   await page.getByLabel('脂质版本名称').fill('第一次标记')
   await page.getByRole('button', { name: '运行注释与同位素标记', exact: true }).dblclick()
-  await expect(panel.getByText('4 / 4 特征 · 4 条候选 · 4 条关系证据')).toBeVisible()
+  await expect(
+    panel.getByText('4 / 4 特征 · 2 组总组成（4 条原始候选） · 2 组同位素（4 条证据）'),
+  ).toBeVisible()
   await expect(page.getByLabel('脂质查看版本').locator('option')).toHaveCount(2)
   await expect(page.getByLabel('annotation_ppm', { exact: true })).not.toBeVisible()
+  await panel
+    .locator('.candidate-table')
+    .getByText('含 2 条链长/异构条目', { exact: true })
+    .first()
+    .click()
   await expect(
-    panel.getByRole('row').filter({ hasText: 'Synthetic lipid A' }).first(),
+    panel
+      .locator('.candidate-table')
+      .getByText(/Synthetic lipid A/)
+      .first(),
   ).toBeVisible()
   await expect(
-    panel.getByRole('row').filter({ hasText: 'Synthetic lipid B' }).first(),
+    panel
+      .locator('.candidate-table')
+      .getByText(/Synthetic lipid B/)
+      .first(),
   ).toBeVisible()
   await expect(page.getByRole('alert')).toHaveCount(0)
   const network = panel.locator('.lipid-network-panel')
@@ -153,7 +171,9 @@ test('lipid rules, isotope review, filtered adduct CSV and saved versions', asyn
   await page.getByLabel('同位素状态', { exact: true }).selectOption('hide')
   await page.getByLabel('加合物保留方式', { exact: true }).selectOption('strongest')
   await page.getByRole('button', { name: '应用显示筛选', exact: true }).click()
-  await expect(panel.getByText('2 / 4 特征 · 2 条候选 · 4 条关系证据')).toBeVisible()
+  await expect(
+    panel.getByText('2 / 4 特征 · 1 组总组成（2 条原始候选） · 2 组同位素（4 条证据）'),
+  ).toBeVisible()
   await page.getByRole('button', { name: '导出筛选矩阵 CSV', exact: true }).click()
   let download = await finishExport(page, 'CSV 导出', '下载 CSV')
   let csv = await readFile((await download.path())!, 'utf8')
@@ -171,6 +191,7 @@ test('lipid rules, isotope review, filtered adduct CSV and saved versions', asyn
   await page.getByLabel('同位素状态', { exact: true }).selectOption('all')
   await page.getByRole('button', { name: '应用显示筛选', exact: true }).click()
   await selectFeature('f_h')
+  await panel.getByText('展开原始库条目（2 条）', { exact: true }).first().click()
   await panel.getByLabel('指定 LMGP01010002 [M+H]+', { exact: true }).uncheck()
   await expect(panel.getByLabel('指定 LMGP01010002 [M+H]+', { exact: true })).not.toBeChecked()
   await page.getByRole('button', { name: '保存人工指定', exact: true }).click()
@@ -212,7 +233,7 @@ test('lipid rules, isotope review, filtered adduct CSV and saved versions', asyn
   await expect(page.getByRole('heading', { name: '候选与关系审核', exact: true })).toBeVisible()
   const clear = panel.getByRole('button', { name: '查看全部候选', exact: true })
   if (await clear.isVisible()) await clear.click()
-  await expect(panel.getByText(/4 \/ 4 特征 · \d+ 条候选 · 4 条关系证据/)).toBeVisible()
+  await expect(panel.getByText(/4 \/ 4 特征 · \d+ 组总组成.*4 条证据/)).toBeVisible()
   await panel.getByText('分类与相关网络图表', { exact: true }).click()
   await expect(network.getByLabel('网络 graph', { exact: true })).toHaveValue('molecule')
   await selectFeature('f_h')

@@ -158,7 +158,7 @@ def execute_cleanup(manager, plan, *, check_allowed=lambda: None):
         for root in sorted({manager.store.root, *(p.parent for p in folders)}):
             locks.enter_context(project_lock(root))
         for project in folders:
-            locks.enter_context(project_lock(project))
+            locks.enter_context(project_lock(project, movable=True))
         current = cleanup_plan(manager, folder, **plan["policy_parameters"])
         for key in ("root", "path", "project_id", "items", "members", "files", "bytes"):
             if current[key] != plan[key]:
@@ -237,7 +237,7 @@ def _missing(manager, archive, target, *, allow_partial):
 def restore_cleanup(manager, entry, record, *, locked=False):
     """Restore missing members; preserve matching originals after an interrupted move."""
     folder = _folder(manager, record)
-    with nullcontext() if locked else project_lock(folder):
+    with nullcontext() if locked else project_lock(folder, movable=True):
         members = record.get("members")
         if not isinstance(members, list) or not members:
             raise ValueError("清理恢复记录缺少完整成员")

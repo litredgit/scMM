@@ -4,7 +4,7 @@ import { restoringViews, useViewState } from '../../api/viewState'
 import { useWorkspace } from '../../stores/workspace'
 import { useReadScope } from '../../api/readScope'
 import type { Figure, DataTable } from '../../api/types'
-import PlotView from '../../components/PlotView.vue'
+import CellWindowPlot from '../spectra/CellWindowPlot.vue'
 import DataTableView from '../../components/DataTable.vue'
 const props = defineProps<{ sample: string; opened: string }>()
 const store = useWorkspace()
@@ -273,7 +273,7 @@ useViewState('rawDiagnostic', { options })
       SNR、空白对照或置信区间。秩一近似不保证全局最优。完整输入、基线、重构、残差与噪声表随图下载，表格仅预览前
       200 行。
     </p>
-    <PlotView v-if="result" :figure="result.figure" name="raw-signal-diagnostic" />
+    <CellWindowPlot v-if="result" :figure="result.figure" name="raw-signal-diagnostic" />
     <DataTableView v-if="result" :table="result.table" />
   </details>
 </template>

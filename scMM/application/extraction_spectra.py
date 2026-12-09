@@ -1,6 +1,7 @@
 """Frozen profile evidence for extraction batches."""
 # ruff: noqa: RUF001
 
+import json
 from pathlib import Path
 from uuid import uuid4
 
@@ -82,8 +83,11 @@ def describe_profile(path, state, request, sample_id):
     from .web_support import figure_view
 
     mz, intensity, targets, contributors, checksum = batch_profile(path, state, sample_id)
+    if sample_id is not None and not len(targets) and state.get("spectrum_sha256"):
+        _, _, targets, _, _ = batch_profile(path, state, None)
     retained = {}
     detected = {}
+    zero_rates = {}
     for row in state["samples"]:
         if row["status"] != "succeeded" or (sample_id is not None and row["id"] != sample_id):
             continue
@@ -92,6 +96,9 @@ def describe_profile(path, state, request, sample_id):
             raise ValueError("样本产物已改变，请检查批次。")
         data = read_h5ad(output, backed="r")
         try:
+            meta = json.loads(data.uns.get("scmm", {}).get("file_meta_json", "{}"))
+            for mass, fraction in meta.get("extraction_zero_fractions", []):
+                zero_rates.setdefault(mass, []).append(fraction)
             counts = data.var.get("extraction_detected_cells")
             if counts is None:
                 counts = np.zeros(data.n_vars, dtype=np.int64)
@@ -109,17 +116,26 @@ def describe_profile(path, state, request, sample_id):
     in_range = np.isin(masses, targets)
     markers = np.interp(masses, mz, intensity, left=np.nan, right=np.nan)
     retained_counts = [retained.get(mass, 0) for mass in masses]
+    selection_scope = (sample_id or "") if request["feature_strategy"] == "independent" else ""
+    excluded = request.get("feature_exclusions", {}).get(selection_scope, [])
+    is_excluded = np.isin(masses, excluded)
     features = pd.DataFrame(
         {
             "mz": masses,
             "status": np.select(
-                [np.asarray(retained_counts) > 0, in_range],
-                ["retained", "unretained" if record else "candidate"],
+                [is_excluded, np.asarray(retained_counts) > 0, in_range],
+                ["excluded", "retained", "unretained" if record or zero_rates else "candidate"],
                 default="outside",
             ),
             "retained_samples": retained_counts,
             "detected_cells": [detected.get(mass, 0) for mass in masses],
             "summed_intensity": markers,
+            "min_zero_fraction": [
+                min(zero_rates[mass]) if mass in zero_rates else np.nan for mass in masses
+            ],
+            "max_zero_fraction": [
+                max(zero_rates[mass]) if mass in zero_rates else np.nan for mass in masses
+            ],
         }
     )
     frame = pd.DataFrame({"mz": mz, "intensity": intensity})
@@ -135,6 +151,7 @@ def describe_profile(path, state, request, sample_id):
     for status, label, color, symbol in (
         ("candidate", "Candidate peaks", "#bd7611", "circle-open"),
         ("unretained", "Targets not retained", "#bd7611", "circle-open"),
+        ("excluded", "Excluded features", "#777777", "x"),
         ("retained", "Retained features", "#b63b42", "x"),
     ):
         items = features[features.status.eq(status) & features.summed_intensity.notna()]
@@ -142,6 +159,7 @@ def describe_profile(path, state, request, sample_id):
             figure.add_scattergl(
                 x=items.mz,
                 y=items.summed_intensity,
+                customdata=items.mz.tolist(),
                 mode="markers+text",
                 name=label,
                 text=[f"{mass:.4f}" for mass in items.mz],
@@ -169,11 +187,50 @@ def describe_profile(path, state, request, sample_id):
                 "retained_samples": int(count),
                 "detected_cells": int(detections),
                 "summed_intensity": float(value) if np.isfinite(value) else None,
+                "min_zero_fraction": float(low) if np.isfinite(low) else None,
+                "max_zero_fraction": float(high) if np.isfinite(high) else None,
             }
-            for mass, status, count, detections, value in features.itertuples(
+            for mass, status, count, detections, value, low, high in features.itertuples(
                 index=False, name=None
             )
         ],
         "contributors": [names[key] for key in contributors],
         "source": mz_lists.summary(record) if record else None,
     }
+
+
+def annotation_profile(manager, project, data, *, sample):
+    """Resolve a frozen spectrum through the reviewed extraction, including its contributors."""
+    from .project_batch import read_batch
+
+    provenance = data.uns.get("project_batch", {})
+    if not provenance.get("source"):
+        return None
+    path = manager.batch_path(project, provenance["source"])
+    state = read_batch(path)
+    included = set(provenance.get("included_samples", ()))
+    if sample:
+        if sample not in included or not any(
+            row["id"] == sample and row.get("spectrum_sha256") for row in state["samples"]
+        ):
+            return None
+        return batch_profile(path, state, sample)
+    pooled = batch_profile(path, state, None) if state.get("spectrum_sha256") else None
+    if pooled is not None and set(pooled[3]) == included:
+        return pooled
+    profiles = [
+        batch_profile(path, state, row["id"])
+        for row in state["samples"]
+        if row["id"] in included and row.get("spectrum_sha256")
+    ]
+    if len(profiles) != len(included) or not profiles:
+        return None
+    grid = (
+        pooled[0]
+        if pooled is not None
+        else np.unique(np.concatenate([profile[0] for profile in profiles]))
+    )
+    intensity = np.zeros_like(grid)
+    for mz, values, _, _, _ in profiles:
+        intensity += np.interp(grid, mz, values, left=0, right=0)
+    return grid, intensity, None, sorted(included), ":".join(profile[4] for profile in profiles)

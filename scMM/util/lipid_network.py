@@ -174,7 +174,11 @@ def chemical_links(candidates, relations, parameters):
         groups.setdefault(row["database_id"], []).append(row)
     for rows in groups.values():
         for a, b in combinations(rows, 2):
-            if a["feature_id"] == b["feature_id"] or a["adduct"] == b["adduct"]:
+            if (
+                a["feature_id"] == b["feature_id"]
+                or a["adduct"] == b["adduct"]
+                or a.get("polarity") != b.get("polarity")
+            ):
                 continue
             # Each ion has already passed annotation_ppm against this DB mass;
             # these two theoretical ion masses therefore define the adduct relation.

@@ -1,10 +1,12 @@
 """Cell rows and a single class column for MetaboAnalyst matrix downloads."""
 # ruff: noqa: RUF001
 
+import numpy as np
 import pandas as pd
+from scipy import sparse
 
 
-def matrix_csv(data, *, features=None, group_key="group", labels=None):
+def matrix_csv(data, *, features=None, group_key="group", labels=None, preview=None):
     if labels is None:
         if group_key not in data.obs or data.obs[group_key].isna().any():
             raise ValueError("矩阵导出需要完整的 group 分组，请先补齐样本关联和分组。")
@@ -18,6 +20,10 @@ def matrix_csv(data, *, features=None, group_key="group", labels=None):
         raise ValueError("细胞和特征标识必须唯一。")
     if any(str(name) in {"Sample", "Label"} for name in block.var_names):
         raise ValueError("特征标识不能与 Sample 或 Label 表头重名。")
+    if preview:
+        rows, columns = preview_indices(block, preview)
+        block = block[rows, columns]
+        labels = labels.iloc[rows]
     frame = block.to_df()
     frame.insert(0, "Label", labels.to_numpy())
     frame.index = pd.Index(block.obs_names, name="Sample")
@@ -78,7 +84,7 @@ def export_samples(project, data):
     return keys, samples
 
 
-def labeled_matrix(project, data, overrides):
+def labeled_matrix(project, data, overrides, *, preview=None):
     keys, samples = export_samples(project, data)
     labels = {s["id"]: s["label"] for s in samples}
     if set(overrides) - labels.keys():
@@ -86,4 +92,36 @@ def labeled_matrix(project, data, overrides):
     if any(not value.strip() for value in overrides.values()):
         raise ValueError("CSV 标签不能为空。")
     labels.update(overrides)
-    return matrix_csv(data, labels=keys.map(labels))
+    return matrix_csv(data, labels=keys.map(labels), preview=preview)
+
+
+def preview_indices(data, preview):
+    """Rank the full exported matrix before subsetting rows for display."""
+    column_totals = np.zeros(data.n_vars)
+    row_totals = np.zeros(data.n_obs)
+    for values, start, stop in data.chunked_X(512):
+        if sparse.issparse(values):
+            block = values.copy()
+            block.data[np.isnan(block.data)] = 0
+            columns = block.sum(axis=0, dtype=np.float64)
+            rows = block.sum(axis=1, dtype=np.float64)
+        else:
+            columns = np.nansum(values, axis=0, dtype=np.float64)
+            rows = np.nansum(values, axis=1, dtype=np.float64)
+        column_totals += np.asarray(columns).ravel()
+        row_totals[start:stop] = np.asarray(rows).ravel()
+    masses = pd.to_numeric(
+        data.var.get("mz", pd.Series(np.nan, index=data.var_names)), errors="coerce"
+    )
+    mz = masses.fillna(np.inf).to_numpy()
+    index = np.arange(data.n_vars)
+    strongest = np.lexsort((index, mz, -column_totals))[:20]
+    columns = strongest[np.lexsort((strongest, mz[strongest]))]
+    count = min(20, data.n_obs)
+    if preview == "strongest":
+        rows = np.argsort(-row_totals, kind="stable")[:count]
+    elif preview == "random" and count < data.n_obs:
+        rows = np.sort(np.random.default_rng(0).choice(data.n_obs, count, replace=False))
+    else:
+        rows = np.arange(count)
+    return rows, columns

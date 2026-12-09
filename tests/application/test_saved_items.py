@@ -155,6 +155,7 @@ def test_raw_symlinks_root_and_move_failure_preserve_data(tmp_path, monkeypatch)
         manager.move(plan)
     assert project.folder.is_dir()
     assert not manager.list_trash()
+    assert not list(manager.trash_root.glob("*/record.json"))
 
 
 def test_legacy_active_task_and_h5ad_result_directory_are_protected(tmp_path):
@@ -290,3 +291,29 @@ def test_obsolete_snapshot_cleanup_after_reopen_keeps_current_and_external_refer
             manager.plan("项目结果", project.folder / reopened.manifest["artifacts"][key])
     manager.restore(entry)
     assert old_snapshot.is_dir()
+
+
+def test_interrupted_ordinary_transfer_blocks_clear_but_payload_can_be_restored(
+    tmp_path, monkeypatch
+):
+    import shutil
+
+    store, manager = setup(tmp_path)
+    project = store.create("interrupted transfer")
+    before = (project.folder / "project.json").read_bytes()
+
+    def interrupted(source, payload):
+        shutil.copytree(source, payload)
+        shutil.rmtree(source)
+        raise OSError("interrupted after publication")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(manager, "_transfer", interrupted)
+        with pytest.raises(OSError):
+            manager.move(manager.plan("项目结果", project.folder))
+    record = manager.list_trash()[0]
+    assert record["status"] == "transferring"
+    with pytest.raises(RuntimeError, match="未完成"):
+        manager.clear()
+    assert manager.restore(record["entry"]) == project.folder
+    assert (project.folder / "project.json").read_bytes() == before

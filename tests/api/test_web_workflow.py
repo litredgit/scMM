@@ -1313,3 +1313,50 @@ def test_matrix_download_sample_labels_precision_and_readonly(workflow):
     processed = workflow[-1]("/results/matrix/download", {"source": "current"})
     values = pd.read_csv(StringIO(processed.text)).iloc[:, 2:].to_numpy()
     np.testing.assert_allclose(values.sum(axis=1), 100)
+
+
+def test_matrix_quick_preview_ranks_before_sampling_and_orders_by_mass(workflow):
+    from anndata import AnnData
+    from scipy.sparse import csr_matrix
+
+    values = np.outer(np.arange(1.0, 32), np.arange(1.0, 26))
+    mz = np.arange(240.0, 215.0, -1)
+    data = AnnData(
+        csr_matrix(values),
+        obs=pd.DataFrame({"sample": "s1", "group": "sample"}, index=[f"c{i}" for i in range(31)]),
+        var=pd.DataFrame({"mz": mz}, index=[f"f{i}" for i in range(25)]),
+    )
+    data.write_h5ad(workflow[4] / "matrix-preview.h5ad")
+    post = workflow[-1]
+    assert post("/dataset/import", {"root": "Output", "path": "matrix-preview.h5ad"}).is_success
+
+    def preview(mode):
+        response = post("/results/matrix/download", {"source": "current", "preview": mode})
+        assert response.is_success, response.text
+        return pd.read_csv(StringIO(response.text))
+
+    strongest = preview("strongest")
+    assert list(strongest) == ["Sample", "Label", *data.var_names[24:4:-1]]
+    assert strongest.Sample.to_list() == list(data.obs_names[30:10:-1])
+    assert preview("first").Sample.to_list() == list(data.obs_names[:20])
+    random = preview("random")
+    assert random.Sample.nunique() == 20
+    assert random.equals(preview("random"))
+    np.testing.assert_array_equal(strongest.iloc[:, 2:].to_numpy(), values[30:10:-1, 24:4:-1])
+    full = post("/results/matrix/download", {"source": "current"})
+    assert pd.read_csv(StringIO(full.text)).shape == (31, 27)
+
+
+@pytest.mark.parametrize("sparse", [False, True])
+def test_matrix_preview_ranks_finite_values_even_when_a_peak_has_missing_cells(sparse):
+    from anndata import AnnData
+    from scipy.sparse import csr_matrix
+
+    from scMM.application.matrix_export import preview_indices
+
+    values = np.zeros((21, 21))
+    values[20, 20] = 100
+    values[0, 20] = values[20, 0] = np.nan
+    data = AnnData(csr_matrix(values) if sparse else values)
+    rows, cols = preview_indices(data, "strongest")
+    assert rows[0] == 20 and 20 in cols

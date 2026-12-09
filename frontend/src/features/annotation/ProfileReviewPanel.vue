@@ -97,7 +97,7 @@ async function run() {
       </p>
       <div v-if="candidates.length" class="actions selected-candidates">
         <span v-for="row in candidates" :key="row.candidate_id">
-          {{ row.feature_id }} · {{ row.name }} {{ row.adduct }}
+          {{ row.feature_id }} · {{ row.species || row.name }} {{ row.adduct }}
         </span>
         <button :disabled="running" @click="emit('clear')">清空所选</button>
       </div>

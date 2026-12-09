@@ -40,3 +40,45 @@ export function applyViewport(figure: Figure, viewport: Record<string, unknown>,
   }
   return figure
 }
+
+/** Plotly emits two index updates for an axis in the same event. Publish complete bounds only. */
+export function mergeRelayout(
+  viewport: Record<string, unknown>,
+  event: Record<string, unknown>,
+  previous: Record<string, unknown>,
+  numeric = false,
+) {
+  const ranges = new Map<string, unknown[]>()
+  const bound = (value: unknown) =>
+    typeof value === 'number'
+      ? Number.isFinite(value)
+      : !numeric && typeof value === 'string' && value.length > 0
+  const valid = (value: unknown): value is unknown[] =>
+    Array.isArray(value) && value.length === 2 && bound(value[0]) && bound(value[1])
+  for (const [key, value] of Object.entries(event)) {
+    const match = /^([xy]axis\d*)\.(range|autorange)(?:\[([01])\])?$/.exec(key)
+    if (!match) continue
+    const [_, axis, property, index] = match
+    if (property === 'autorange') {
+      if (typeof value === 'boolean' || typeof value === 'string') viewport[key] = value
+      continue
+    }
+    const name = `${axis}.range`
+    if (index === undefined) {
+      if (valid(value)) ranges.set(name, [...value])
+      continue
+    }
+    const baseline = viewport[name] ?? previous[name]
+    const range = ranges.get(name) ?? (valid(baseline) ? [...baseline] : [])
+    range[Number(index)] = value
+    ranges.set(name, range)
+  }
+  for (const [key, range] of ranges) {
+    if (valid(range)) {
+      viewport[key] = range
+      const autorange = key.replace(/\.range$/, '.autorange')
+      if (!(autorange in event)) viewport[autorange] = false
+    }
+  }
+  return viewport
+}

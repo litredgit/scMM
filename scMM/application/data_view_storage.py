@@ -356,7 +356,7 @@ def save_ion_project(store, project):
     from .processing import ProcessingParameters
 
     ProcessingParameters(**project.manifest["parameters"])
-    with project_lock(store.root), project_lock(folder):
+    with project_lock(store.root), project_lock(folder, movable=True):
         disk = store._manifest(folder)
         if disk["revision"] != project.manifest["revision"]:
             raise RuntimeError("Project was saved by another session; reopen before saving")

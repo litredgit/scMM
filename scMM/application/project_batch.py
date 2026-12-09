@@ -17,7 +17,12 @@ from uuid import uuid4
 import numpy as np
 import pyopenms as oms
 
-from scMM.file._dataset_loading import DatasetState, _annotate_single_file_frames
+from scMM.file._dataset_loading import (
+    DatasetState,
+    _annotate_single_file_frames,
+    _pick_common_targets,
+    _raw_config,
+)
 from scMM.file._sequential import merge_objects
 from scMM.file._spectrum import ORBITRAP_GRID_VERSION
 from scMM.file.data import CyESIData
@@ -42,7 +47,6 @@ from .tasks import background_tasks_supported, utc_now
 SHARED_FIELDS = (
     "mz_min",
     "mz_max",
-    "ppm_tol",
     "resolution",
     "resample_points_per_fwhm",
     "ms_peak_snr_threshold",
@@ -135,7 +139,62 @@ def batches(project):
     )
 
 
-def submit(project, storage, *, retry_path=None, plugin_registry=None):
+def spectrum_input(request):
+    fields = (*SHARED_FIELDS, "rt_range", "frame_range")
+    return (
+        request["feature_strategy"],
+        request.get("mz_list"),
+        request.get("grid_algorithm"),
+        request.get("peak_algorithm"),
+        [
+            (sample["id"], sample["input_identity"], [sample["parameters"].get(k) for k in fields])
+            for sample in request["samples"]
+        ],
+    )
+
+
+def prepared_profiles(project, request, prepared_path, excluded):
+    path = Path(prepared_path)
+    if path not in batches(project):
+        raise ValueError("叠加谱任务不属于当前项目。")
+    state = read_batch(path)
+    previous = json.loads(path.with_name("request.json").read_text(encoding="utf-8"))
+    if not state.get("prepare_only") or state["status"] != "completed":
+        raise ValueError("请先完成叠加谱准备。")
+    if spectrum_input(previous) != spectrum_input(json.loads(json.dumps(request))):
+        raise ValueError("合谱输入或寻峰参数已改变，请重新生成叠加谱。")
+    independent = request["feature_strategy"] == "independent"
+    spectra = {
+        row["id"]: row["spectrum_sha256"] for row in state["samples"] if row.get("spectrum_sha256")
+    }
+    if not independent:
+        spectra[""] = state.get("spectrum_sha256")
+    selection_scopes = set(spectra) if independent else {""}
+    if set(excluded) - selection_scopes:
+        raise ValueError("所选特征不属于本次叠加谱。")
+    for key, checksum in spectra.items():
+        name = f"{key}-spectrum.npz" if key else "spectrum.npz"
+        _, _, targets, _ = load_profile(child_path(path.parent, name), checksum)
+        if key not in selection_scopes:
+            continue
+        removed = set(excluded.get(key, ()))
+        if not removed <= set(targets) or len(removed) >= len(targets):
+            raise ValueError("排除项必须属于当前谱，且每份清单至少保留一个特征。")
+    return spectra
+
+
+def submit(
+    project,
+    storage,
+    *,
+    retry_path=None,
+    plugin_registry=None,
+    prepare_only=False,
+    prepared_path=None,
+    excluded=None,
+    max_zero_frac=None,
+    save_inputs=None,
+):
     if not background_tasks_supported():
         raise RuntimeError("Project extraction currently requires Linux")
     request = preflight(project, storage, plugin_registry=plugin_registry)
@@ -148,6 +207,18 @@ def submit(project, storage, *, retry_path=None, plugin_registry=None):
     request["submitted_by"] = (actor.get() or {}).get("id")
     for sample in request["samples"]:
         sample["input_identity"] = file_identity(sample["path"])
+    excluded = excluded or {}
+    if (
+        (prepare_only and (prepared_path or retry_path))
+        or (prepared_path and retry_path)
+        or (excluded and not prepared_path)
+        or (prepare_only and max_zero_frac is not None)
+    ):
+        raise ValueError("请选择合谱、使用已审核的特征提取或重试其中一种操作。")
+    request["prepare_only"] = prepare_only
+    if prepared_path:
+        request["prepared_spectra"] = prepared_profiles(project, request, prepared_path, excluded)
+        request["feature_exclusions"] = excluded
     prior = None
     if retry_path is not None:
         retry_path = Path(retry_path).resolve(strict=True)
@@ -157,6 +228,10 @@ def submit(project, storage, *, retry_path=None, plugin_registry=None):
         if prior["status"] in {"queued", "running"}:
             raise ValueError("Cannot retry an active batch")
         previous = json.loads(retry_path.with_name("request.json").read_text(encoding="utf-8"))
+        if previous.get("prepare_only"):
+            raise ValueError("请重新生成叠加谱。")
+        if max_zero_frac is None:
+            max_zero_frac = previous.get("max_zero_override")
 
         if any("input_identity" not in sample for sample in previous["samples"]):
             raise ValueError("Old batch has no frozen input identity; start a new batch")
@@ -176,13 +251,21 @@ def submit(project, storage, *, retry_path=None, plugin_registry=None):
                 ],
             }
 
-        if json.dumps(scientific_request(previous), sort_keys=True) != json.dumps(
-            scientific_request(request), sort_keys=True
-        ):
+        # The override is a batch setting. The project parameters remain the retry baseline.
+        if max_zero_frac != previous.get("max_zero_override") or json.dumps(
+            scientific_request(previous), sort_keys=True
+        ) != json.dumps(scientific_request(request), sort_keys=True):
             raise ValueError(
                 "Retry requires unchanged input files and processing parameters; start a new batch"
             )
-    with project_lock(project.folder):
+        if previous.get("prepared_spectra"):
+            request["prepared_spectra"] = previous["prepared_spectra"]
+            request["feature_exclusions"] = previous.get("feature_exclusions", {})
+    if save_inputs is not None:
+        if any(read_batch(path)["status"] in {"queued", "running"} for path in batches(project)):
+            raise RuntimeError("当前项目已有运行中的提取批次。")
+        save_inputs()
+    with project_lock(project.folder, movable=True):
         if any(read_batch(path)["status"] in {"queued", "running"} for path in batches(project)):
             raise RuntimeError("This project already has an active extraction batch")
         folder = child_path(
@@ -228,7 +311,16 @@ def submit(project, storage, *, retry_path=None, plugin_registry=None):
                     raise ValueError("Batch spectrum artifact changed; start a new batch")
                 shutil.copy2(profile, folder / profile.name)
                 request["reused_spectrum_sha256"] = prior["spectrum_sha256"]
+        if request.get("prepared_spectra"):
+            source = Path(prepared_path or retry_path).parent
+            for key, expected in request["prepared_spectra"].items():
+                name = f"{key}-spectrum.npz" if key else "spectrum.npz"
+                copied = child_path(folder, name)
+                shutil.copy2(child_path(source, name), copied)
+                if digest_file(copied) != expected:
+                    raise ValueError("叠加谱产物已改变，请重新生成。")
         request["created_at"] = utc_now()
+        request["max_zero_override"] = max_zero_frac
         write_json(folder / "request.json", request)
         write_json(
             path,
@@ -237,6 +329,7 @@ def submit(project, storage, *, retry_path=None, plugin_registry=None):
                 "created_at": utc_now(),
                 "pid": None,
                 "message": "Waiting for worker",
+                "prepare_only": prepare_only,
                 "samples": [],
             },
         )
@@ -264,7 +357,16 @@ def submit(project, storage, *, retry_path=None, plugin_registry=None):
         except Exception as exc:
             if process is not None:
                 JobRunner.stop(process)
-            write_json(path, {"status": "failed", "message": str(exc), "samples": []})
+            write_json(
+                path,
+                {
+                    "status": "failed",
+                    "message": str(exc),
+                    "samples": [],
+                    "prepare_only": prepare_only,
+                    "created_at": request["created_at"],
+                },
+            )
             raise
         return path
 
@@ -285,6 +387,7 @@ def run_batch(path):
         "created_at": request["created_at"],
         "message": "准备特征",
         "feature_strategy": request["feature_strategy"],
+        "prepare_only": request.get("prepare_only", False),
         "grid_algorithm": request.get("grid_algorithm"),
         "alignment_algorithm": request.get("alignment_algorithm"),
         "started_at": utc_now(),
@@ -326,11 +429,15 @@ def run_batch(path):
         method_kwargs = extraction_kwargs(base.method_plugins, registry)
         strategy = request["feature_strategy"]
         target_list = request["mz_list"] if strategy == "list" else None
+        prepared = request.get("prepared_spectra", {})
         if target_list is not None:
             targets = mz_lists.effective_masses(target_list, base)
         if request.get("reuse_shared_features"):
             targets = np.load(path.parent / "shared_features.npy", allow_pickle=False)
-        if request.get("reused_spectrum_sha256"):
+        if "" in prepared:
+            _, _, targets, _ = load_profile(path.with_name("spectrum.npz"), prepared[""])
+            state["spectrum_sha256"] = prepared[""]
+        elif request.get("reused_spectrum_sha256"):
             _, _, profile_targets, _ = load_profile(
                 path.parent / "spectrum.npz", request["reused_spectrum_sha256"]
             )
@@ -345,7 +452,7 @@ def run_batch(path):
                 cached_shared_profile(
                     request.get("project_folder", path.parent.parent.parent), request
                 )
-                if strategy == "shared" and targets is None
+                if strategy == "shared" and targets is None and not state["prepare_only"]
                 else None
             )
             if cached is not None:
@@ -364,6 +471,14 @@ def run_batch(path):
                         report(f"读取并合谱：{sample['name']}", stage="shared")
                         exp, _ = load_single_file(sample["path"])
                         mz, intensity = summed_profile(exp, base, sample["parameters"])
+                        if state["prepare_only"]:
+                            state["samples"][i]["spectrum_sha256"] = save_profile(
+                                path.with_name(f"{sample['id']}-spectrum.npz"),
+                                mz,
+                                intensity,
+                                np.empty(0, dtype=float),
+                                [sample["id"]],
+                            )
                         if grid is None:
                             grid, total = mz.copy(), intensity.astype(float)
                         else:
@@ -411,6 +526,9 @@ def run_batch(path):
             try:
                 check_inputs(None if request["feature_strategy"] == "shared" else sample)
                 params = ProcessingParameters(**sample["parameters"])
+                if request.get("max_zero_override") is not None:
+                    params = replace(params, max_zero_frac=request["max_zero_override"])
+                sample_targets = targets
                 detection_holder = {}
 
                 def store_spectrum(mz, intensity, candidate_mz, sample_id=sample["id"], row=row):
@@ -436,20 +554,61 @@ def run_batch(path):
                         progress=row["progress"],
                     )
 
+                if state["prepare_only"]:
+                    if strategy == "independent":
+                        exp, _ = load_single_file(sample["path"])
+                        config = _raw_config(
+                            params.ref_mz,
+                            np.float64,
+                            params.ppm_tol,
+                            params.resolution,
+                            params.resample_points_per_fwhm,
+                            params.ms_peak_snr_threshold,
+                            None,
+                            3,
+                            (params.mz_min, params.mz_max),
+                            params.rt_range,
+                            params.frame_range,
+                        )
+                        found = _pick_common_targets(
+                            exp, config, dtype=np.float64, spectrum_hook=store_spectrum
+                        )
+                        del exp
+                        if not len(found):
+                            raise ValueError("未找到候选峰。")
+                    check_inputs(sample)
+                    row.update(status="prepared", stage="completed", progress=1.0)
+                    report(
+                        f"已准备 {i + 1}/{len(request['samples'])} 个样本", stage="sample_completed"
+                    )
+                    continue
+
+                if prepared and strategy == "independent" and sample["id"] not in prepared:
+                    raise ValueError("该样本没有准备好的叠加谱。")
+                if sample["id"] in prepared:
+                    row["spectrum_sha256"] = prepared[sample["id"]]
+                    if strategy == "independent":
+                        _, _, sample_targets, _ = load_profile(
+                            path.with_name(f"{sample['id']}-spectrum.npz"), row["spectrum_sha256"]
+                        )
+
+                removed = request.get("feature_exclusions", {}).get(
+                    sample["id"] if strategy == "independent" else "", []
+                )
                 cached = reusable_preview(
                     request.get("project_folder", path.parent.parent.parent),
-                    sample,
-                    targets,
+                    {**sample, "parameters": params.to_dict()},
+                    sample_targets,
                     mz_list=target_list["sha256"] if target_list else None,
                 )
-                if cached is not None:
+                if cached is not None and not prepared:
                     report(f"复用已验证预览：{sample['name']}", stage="reading")
                     obj = CyESIData.read_h5ad(cached)
                     from .preview_cache import load_detection
 
                     detection_holder["value"] = load_detection(cached)
                     row["reused_preview"] = True
-                    if strategy == "independent":
+                    if strategy == "independent" and not prepared:
                         exp, _ = load_single_file(sample["path"])
                         mz, intensity = summed_profile(exp, params, sample["parameters"])
                         store_spectrum(
@@ -458,7 +617,7 @@ def run_batch(path):
                             np.load(cached.with_name("targets.npy"), allow_pickle=False),
                         )
                         del exp
-                elif targets is None:
+                elif sample_targets is None:
                     obj = CyESIData.load_from_file(
                         sample["path"],
                         params.ref_mz,
@@ -474,13 +633,17 @@ def run_batch(path):
                     report(f"扫描峰对齐：{sample['name']}", stage="aligning")
                     frame, obs, *reference_frames = align_frame(
                         exp,
-                        targets,
+                        sample_targets,
                         ppm=params.ppm_tol,
                         resolution_200=params.resolution,
                         rt_range=params.rt_range,
                         frame_range=params.frame_range,
-                        reference=mz_lists.reference_alignment(params) if target_list else None,
+                        reference=mz_lists.reference_alignment(params)
+                        if target_list or prepared
+                        else None,
                     )
+                    if removed:
+                        frame = frame.drop(columns=removed)
                     _annotate_single_file_frames(obs, meta)
                     meta.update(ref_mz=params.ref_mz, mz_range=[params.mz_min, params.mz_max])
                     kwargs = params.load_kwargs(method_kwargs=method_kwargs)
@@ -571,7 +734,15 @@ def run_batch(path):
             report(f"已处理 {i + 1}/{len(request['samples'])} 个样本", stage="sample_completed")
         state["status"] = "completed"
         state["current_sample"] = ""
-        report("处理结束，请审核样本后建立当前数据集", stage="review")
+        if state["prepare_only"]:
+            if any(row["status"] != "prepared" for row in state["samples"]):
+                state["status"] = "failed"
+            report(
+                "叠加谱已生成" if state["status"] == "completed" else "部分样本合谱失败",
+                stage="prepared",
+            )
+        else:
+            report("处理结束，请审核样本后建立当前数据集", stage="review")
     except Exception as exc:
         traceback.print_exc()
         state["status"] = "failed"

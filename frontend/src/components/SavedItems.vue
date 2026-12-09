@@ -616,7 +616,7 @@ defineExpose({ refresh })
             <tr v-for="entry in trash" :key="entry.entry">
               <td>
                 {{ entry.kind }}
-                <div v-if="entry.status === 'prepared' || entry.status === 'restoring'">
+                <div v-if="['prepared', 'restoring', 'transferring'].includes(entry.status ?? '')">
                   未完成，请先恢复
                 </div>
               </td>

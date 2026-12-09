@@ -84,6 +84,7 @@ class AnnotationSource(BaseModel):
     label: str
     features: int
     quantitation_available: bool
+    observation_kind: Literal["cell", "sample"] = "cell"
 
 
 class AnnotationStatistics(BaseModel):

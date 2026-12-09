@@ -2,6 +2,7 @@
 
 from collections import Counter
 
+from .lipid_names import record_species
 from .lipid_network import consensus
 
 VIEW_DEFAULTS = {
@@ -80,7 +81,8 @@ def annotation_charts(version, feature_ids, mz, candidate_rows, filters, view=No
                 "id": feature,
                 "feature_id": feature,
                 "mz": float(mz[feature]),
-                "label": "; ".join(dict.fromkeys(r["name"] for r in candidates)) or "Unannotated",
+                "label": "; ".join(dict.fromkeys(record_species(r) for r in candidates))
+                or "Unannotated",
                 "classification": classification,
                 "candidate_ids": [r["candidate_id"] for r in candidates],
                 "review": "Manually selected"
@@ -121,7 +123,7 @@ def annotation_charts(version, feature_ids, mz, candidate_rows, filters, view=No
                 "id": identity,
                 "feature_id": representative,
                 "mz": float(candidate["query_mz"]),
-                "label": candidate["name"],
+                "label": record_species(candidate),
                 "classification": candidate.get(level) or "Unclassified",
                 "features": features,
                 "representative_manual": network["representatives"].get(identity) == representative,
@@ -267,7 +269,10 @@ def annotation_charts(version, feature_ids, mz, candidate_rows, filters, view=No
             "database": version["database"],
         },
         "evidence": [
-            {**link, "candidate_names": [all_rows[c]["name"] for c in link["candidate_ids"]]}
+            {
+                **link,
+                "candidate_names": [record_species(all_rows[c]) for c in link["candidate_ids"]],
+            }
             for link in network["chemical_links"]
             if link["source"] in visible_features or link["target"] in visible_features
         ],

@@ -65,9 +65,17 @@ def saved_dataset_summary(folder, manifest):
 
 
 @contextmanager
-def project_lock(folder):
+def project_lock(folder, *, movable=False):
     """Cross-process save lock; released by the OS after a crashed writer."""
-    with child_path(folder, ".project.lock").open("a+b") as handle:
+    folder = Path(folder)
+    if movable:
+        # SMB can refuse a directory rename while any child handle is open.
+        lock_dir = child_path(folder.parent, ".project-locks")
+        lock_dir.mkdir(exist_ok=True)
+        lock_path = child_path(lock_dir, f"{folder.name}.lock")
+    else:
+        lock_path = child_path(folder, ".project.lock")
+    with lock_path.open("a+b") as handle:
         if os.name == "nt":
             import msvcrt
 
@@ -339,7 +347,7 @@ class ProjectStore:
         folder = self._folder(project.folder)
         project.validate_samples()
         ProcessingParameters(**project.manifest["parameters"])
-        with project_lock(self.root), project_lock(folder):
+        with project_lock(self.root), project_lock(folder, movable=True):
             disk = self._manifest(folder)
             if disk["revision"] != project.manifest["revision"]:
                 raise RuntimeError("Project was saved by another session; reopen before saving")

@@ -31,13 +31,17 @@ def make_adduct_relations(candidates):
 
 
 def spectrum_relations(version, sample=""):
+    from .lipid_names import lipid_display_fields
+
     rows = []
+    candidates = {row["candidate_id"]: row for row in version.get("candidates", [])}
     for row in version.get("relations", []):
         if sample and row["sample"] != sample:
             continue
         rows.append(
             {
                 **row,
+                **lipid_display_fields(candidates.get(row["parent_candidate_id"], row)),
                 "id": row["relation_id"],
                 "source": row["parent_feature_id"],
                 "target": row["isotope_feature_id"],
@@ -106,21 +110,21 @@ def apply_review(version, values, feature_ids, *, reviewer, timestamp):
     version.setdefault("adduct_relations", make_adduct_relations(version["candidates"]))
     feature = values.get("feature_id")
     relation_id = values.get("relation_id")
-    relation_before = None
-    if relation_id is not None:
-        row = next(
-            (
-                row
-                for key in ("relations", "adduct_relations", "catalog_relations")
-                for row in version.get(key, [])
-                if row["relation_id"] == relation_id
-            ),
-            None,
-        )
-        if row is None:
-            raise ValueError("所选同位素或加合关系不存在。")
-        relation_before = row.get("review", "pending")
-        row["review"] = values["review"]
+    relation_ids = values.get("relation_ids") or ([relation_id] if relation_id is not None else [])
+    relations = (
+        {
+            row["relation_id"]: row
+            for key in ("relations", "adduct_relations", "catalog_relations")
+            for row in version.get(key, [])
+        }
+        if relation_ids
+        else {}
+    )
+    if not set(relation_ids) <= relations.keys():
+        raise ValueError("所选同位素或加合关系不存在。")
+    previous_reviews = {key: relations[key].get("review", "pending") for key in relation_ids}
+    for key in relation_ids:
+        relations[key]["review"] = values["review"]
     affected = []
     if feature is not None:
         if feature not in feature_ids:
@@ -202,7 +206,7 @@ def apply_review(version, values, feature_ids, *, reviewer, timestamp):
                     version["annotation_names"].pop(member, None)
             if member not in version["reviewed_features"]:
                 version["reviewed_features"].append(member)
-    if feature is None and relation_id is None:
+    if feature is None and not relation_ids:
         raise ValueError("请选择候选或同位素/加合关系。")
     for member, assertion in list(version["linked_annotations"].items()):
         still_linked = connected_features(
@@ -230,8 +234,10 @@ def apply_review(version, values, feature_ids, *, reviewer, timestamp):
         "timestamp": timestamp,
         "feature_id": feature,
         "relation_id": relation_id,
-        "relation_before": relation_before,
-        "relation_after": values.get("review") if relation_id is not None else None,
+        "relation_before": previous_reviews.get(relation_id),
+        "relation_ids": relation_ids,
+        "relations_before": previous_reviews,
+        "relation_after": values.get("review") if relation_ids else None,
         "sync_related": values.get("sync_related", True),
         "affected_features": affected,
         "before": before,
@@ -242,7 +248,9 @@ def apply_review(version, values, feature_ids, *, reviewer, timestamp):
 
 def inherit_reviews(previous, version):
     """Carry exact matching assertions forward and expose unmapped decisions as conflicts."""
-    if previous.get("input_identity") != version["input_identity"]:
+    if previous.get("input_identity") != version["input_identity"] or previous.get(
+        "parameters", {}
+    ).get("polarity") != version.get("parameters", {}).get("polarity"):
         return
     candidate_ids = {row["candidate_id"] for row in version["candidates"]}
     features = {row["feature_id"] for row in version["candidates"]}
@@ -595,6 +603,13 @@ def spectrum_overlay(version, ids, *, feature_id="", sample=""):
                 "candidate_count": counts.get(feature, 0),
                 "candidate_names": sorted(names.get(feature, ())),
                 "reviewed": feature in reviewed,
+                "review_state": (
+                    "confirmed"
+                    if override or inherited_rows or version["selected"].get(feature)
+                    else "excluded"
+                    if feature in version["selected"]
+                    else "pending"
+                ),
                 "ms2_status": ms2,
                 "annotations": annotations,
             }

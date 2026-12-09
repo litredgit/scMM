@@ -32,7 +32,10 @@ class ResultCatalog:
         protected = ""
         project_path = None
         revision = None
-        if manifest:
+        if ".project-locks" in path.relative_to(self.root).parts:
+            role, internal = "项目锁", True
+            protected = "项目协调使用。"
+        elif manifest:
             project_path = str(folder) if folder.parent == self.store.root else None
             revision = manifest["revision"]
             relative = path.relative_to(folder)

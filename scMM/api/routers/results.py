@@ -1,6 +1,7 @@
 """Feature routes for the remaining five workbench stages."""
 
 from pathlib import Path
+from typing import Literal
 from uuid import uuid4
 
 from fastapi import APIRouter, Request
@@ -26,6 +27,7 @@ def download(
     key: str = "",
     filename: str = "scmm.csv",
     revision: int | None = None,
+    preview: Literal["random", "strongest", "first"] | None = None,
 ):
     if (
         Path(filename).name != filename
@@ -33,7 +35,9 @@ def download(
         or not filename
     ):
         raise ValueError("Use a simple filename")
-    content, media = manager.download_content(identity, kind, key, revision=revision)
+    content, media = manager.download_content(
+        identity, kind, key, revision=revision, preview=preview
+    )
     if isinstance(content, Path):
         return FileResponse(content, media_type=media, filename=filename)
     from urllib.parse import quote
@@ -237,6 +241,9 @@ def matrix_download(body: s.MatrixDownload, manager: Service, identity: Identity
         workspace.check(body.revision)
         project = workspace.require_project()
         content = labeled_matrix(
-            project, export_matrix(project, body.source, batch_path=body.batch_path), body.labels
+            project,
+            export_matrix(project, body.source, batch_path=body.batch_path),
+            body.labels,
+            preview=body.preview,
         )
         return Response(content, media_type="text/csv; charset=utf-8")

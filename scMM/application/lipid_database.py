@@ -38,6 +38,14 @@ def _load_preset(database_id):
     payload = json.loads(content)
     frame = pd.DataFrame(payload["records"]).sort_values("EXACT_MASS", kind="stable")
     metadata = {key: value for key, value in payload.items() if key != "records"}
+    from scMM.util.lipid_isotopes import ADDUCTS
+
+    references = set(frame["reference_adduct"].fillna("")) if "reference_adduct" in frame else {""}
+    metadata["polarities"] = (
+        sorted({ADDUCTS[key]["polarity"] for key in references})
+        if references and references <= ADDUCTS.keys()
+        else ["pos", "neg"]
+    )
     metadata.update(
         filename=database_id,
         sha256=hashlib.sha256(content).hexdigest(),
@@ -66,6 +74,7 @@ def database_presets(local_files=()):
                         "sha256",
                         "curation",
                         "description",
+                        "polarities",
                     )
                     if key in metadata
                 },
@@ -254,6 +263,13 @@ def load_database(filename=""):
         stat = path.stat()
         frame, metadata = _load_cached(str(path), stat.st_size, stat.st_mtime_ns)
         return _copy_database(frame, metadata)
+
+
+def check_database_polarity(metadata, polarities):
+    for source in metadata.get("sources", [metadata]):
+        supported = source.get("polarities")
+        if supported and not polarities.intersection(supported):
+            raise ValueError(f"数据库 {source['filename']} 不支持当前离子模式。")
 
 
 def load_databases(filenames):

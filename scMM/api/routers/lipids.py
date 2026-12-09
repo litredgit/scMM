@@ -61,9 +61,14 @@ def annotation_spectrum(body: s.LipidSpectrum, manager: Service, identity: Ident
 
 @router.post("/spectrum/axis")
 def spectrum_axis(body: s.LipidSpectrumAxis, manager: Service, identity: Identity):
-    return manager.lipid_spectrum_axis(
-        identity, body.revision, source=body.source, sample=body.sample
-    )
+    return manager.lipid_spectrum_axis(identity, **body.model_dump())
+
+
+@router.post("/spectrum/cells")
+def feature_cells(body: s.FeatureCells, manager: Service, identity: Identity):
+    from scMM.application.feature_cells import feature_cells as read_feature_cells
+
+    return read_feature_cells(manager, identity, **body.model_dump())
 
 
 @router.post("/spectrum/overlay")
@@ -88,7 +93,11 @@ def profile_review(body: s.LipidProfileReview, manager: Service, identity: Ident
 @router.post("/isotope-spectrum")
 def spectrum(body: s.IsotopeSpectrum, manager: Service, identity: Identity):
     from scMM.application.annotation_sources import feature_source
-    from scMM.application.web_lipids import selected_version
+    from scMM.application.web_lipids import (
+        catalog_relations,
+        live_relation_reviews,
+        selected_version,
+    )
     from scMM.application.web_support import figure_view
     from scMM.plot.isotopes import isotope_spectrum
 
@@ -97,6 +106,7 @@ def spectrum(body: s.IsotopeSpectrum, manager: Service, identity: Identity):
         project = workspace.require_project()
         data, source_identity = feature_source(project, body.source)
         _, version = selected_version(project, data, body.version, body.source)
+        version, _ = live_relation_reviews(version, catalog_relations(project, data, body.source))
         figure = isotope_spectrum(data, version, body.relation_id)
         metadata = dict(figure.layout.meta or {})
         metadata.update(
@@ -161,6 +171,7 @@ def export(body: s.LipidExport, manager: Service, identity: Identity):
         body.view.model_dump(),
         body.sorting.model_dump(),
         body.source,
+        preview=body.preview,
     )
     extension = "json" if body.kind in {"rules", "charts"} else "csv"
     return Response(

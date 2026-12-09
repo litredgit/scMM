@@ -21,6 +21,11 @@ def compare_batches(path_a, path_b):
     requests = [
         json.loads(path.with_name("request.json").read_text(encoding="utf-8")) for path in paths
     ]
+    for request in requests:
+        if (limit := request.get("max_zero_override")) is not None:
+            request["parameters"]["max_zero_frac"] = limit
+            for sample in request["samples"]:
+                sample["parameters"]["max_zero_frac"] = limit
     sources = [{s["id"]: s for s in request["samples"]} for request in requests]
     results = [{s["id"]: s for s in state["samples"]} for state in states]
     parameters, samples, frames, warnings = [], [], [], []
