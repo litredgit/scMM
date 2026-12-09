@@ -70,6 +70,8 @@ def test_batch_uses_per_sample_net_signal_gate(tmp_path, strategy, method):
 def test_failure_continues_and_shared_parameters_checked(tmp_path):
     project, catalog = setup_project(tmp_path)
     project.samples[1]["parameters"] = {**project.manifest["parameters"], "ppm_tol": 400.0}
+    assert preflight(project, catalog)["samples"][1]["parameters"]["ppm_tol"] == 400.0
+    project.samples[1]["parameters"]["resolution"] *= 2
     with pytest.raises(ValueError, match="Shared feature"):
         preflight(project, catalog)
     project.samples[1]["parameters"] = None

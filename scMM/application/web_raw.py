@@ -624,6 +624,8 @@ class RawWorkflow:
             candidate = project_candidate(workspace.require_project())
             self.require_snr(candidate)
             initialize_ranges(candidate, RawPreviewService(self.storage))
+            if retry_path is not None:
+                self.batch_path(candidate, retry_path)
             saved = False
 
             def save_inputs():
@@ -655,7 +657,7 @@ class RawWorkflow:
                 with workspace.ai_lock:
                     workspace.ai_batches = (*workspace.ai_batches, path)
             except Exception as exc:
-                if not saved and isinstance(exc, ValueError):
+                if not saved and retry_path is None and isinstance(exc, ValueError):
                     raise
                 from .workspace_state import WorkspaceError
 
