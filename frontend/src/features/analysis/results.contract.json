@@ -1,22 +1,40 @@
 {
   "operations": {
-    "reduce": { "plots": ["embedding"] },
-    "cluster": { "plots": ["embedding"] },
-    "differential": { "result": "differential", "plots": ["volcano"] },
-    "markers": { "result": "markers", "plots": [] },
-    "network": { "result": "network", "plots": ["network_plot"] },
-    "train": { "result": "supervised", "plots": ["roc", "pr", "calibration", "confusion"] },
+    "reduce": {
+      "plots": ["embedding"]
+    },
+    "cluster": {
+      "plots": ["embedding"]
+    },
+    "differential": {
+      "result": "differential",
+      "plots": ["volcano"]
+    },
+    "markers": {
+      "result": "markers",
+      "plots": []
+    },
+    "network": {
+      "result": "network",
+      "plots": ["network_plot"]
+    },
+    "train": {
+      "result": "supervised",
+      "plots": ["roc", "pr", "calibration", "confusion"]
+    },
     "explain_shap": {
       "result": "shap",
       "plots": ["shap_plot", "shap_beeswarm", "shap_waterfall", "shap_dependence"]
     },
-    "save_latent": { "plots": [] }
+    "save_latent": {
+      "plots": []
+    }
   },
   "resultPlots": {
     "differential": ["volcano", "violin"],
     "markers": [],
     "network": ["network_plot"],
-    "supervised": ["roc", "pr", "calibration", "confusion"],
+    "supervised": ["roc", "pr", "calibration", "confusion", "model_effects", "pls_permutation"],
     "shap": ["shap_plot", "shap_beeswarm", "shap_waterfall", "shap_dependence"]
   },
   "resultDownloads": {

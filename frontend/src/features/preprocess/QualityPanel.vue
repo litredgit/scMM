@@ -78,6 +78,26 @@ const reads = useReadScope(() => [context(), signature.value])
 const omitted = computed(() =>
   Number((figure.value?.layout.meta as { omitted?: number })?.omitted ?? 0),
 )
+const windowMetrics = computed(() =>
+  (props.info?.numeric_observations ?? []).flatMap((key) => {
+    const label = {
+      cell_scan_count: '细胞窗口帧数',
+      cell_window_duration_s: '细胞窗口持续时间（秒）',
+      cell_peak_fwhm_s: '参考离子 FWHM 中位数（秒）',
+    }[key]
+    if (label) return [{ key, label }]
+    if (key.startsWith('reference_peak_fwhm_s_'))
+      return [{ key, label: `参考 m/z ${key.slice(22)} FWHM（秒）` }]
+    return []
+  }),
+)
+watch(windowMetrics, (available) => {
+  if (
+    metric.value.startsWith('obs:') &&
+    !available.some(({ key }) => metric.value === `obs:${key}`)
+  )
+    metric.value = 'detected_features'
+})
 async function draw() {
   const accept = reads.begin()
   const result = await store.inspect<{ value: Figure }>('/analysis/qc-plot', options.value, accept)
@@ -124,6 +144,9 @@ async function draw() {
             <select v-model="metric">
               <option value="detected_features">检出特征数（> 0）</option>
               <option value="total_intensity">总强度</option>
+              <option v-for="{ key, label } in windowMetrics" :key="key" :value="`obs:${key}`">
+                {{ label }}
+              </option>
               <option value="variable">参考离子、特征或细胞指标</option>
             </select>
           </label>

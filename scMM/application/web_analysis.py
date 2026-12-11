@@ -36,7 +36,16 @@ from .result_catalog import (
 from .web_support import figure_view, json_view, table_view
 from .workbench import dense
 
-PREPROCESS = {"subset", "filter", "normalize", "impute", "remove_outliers", "restore", "reset"}
+PREPROCESS = {
+    "subset",
+    "filter",
+    "normalize",
+    "impute",
+    "remove_outliers",
+    "restore",
+    "reset",
+    "batch_correction",
+}
 ANALYSES = {
     "reduce",
     "cluster",
@@ -214,6 +223,25 @@ class AnalysisWorkflow:
                 for key in data.obs
             }
             results = sorted((set(state.results) | set(project.saved_reports)) & RESULTS.keys())
+            workbench_meta = data.uns.get("scmm_workbench", {})
+            has_derived_obs = "derived_obs" in workbench_meta
+            derived_obs = set(workbench_meta.get("derived_obs", []))
+            valid_figures = []
+            for fig_key in sorted(project.views.get("figures", {})):
+                if fig_key == "set_comparison":
+                    from scMM.util.lipid_annotation import check_candidate_figure
+
+                    fig_meta = (
+                        stored_figure(project.views["figures"][fig_key])
+                        .get("layout", {})
+                        .get("meta")
+                        or {}
+                    )
+                    try:
+                        check_candidate_figure(data, fig_meta)
+                    except ValueError:
+                        continue
+                valid_figures.append(fig_key)
             return {
                 "token": list(state.token),
                 "layers": list(data.layers),
@@ -235,6 +263,16 @@ class AnalysisWorkflow:
                     key: list(data.uns.get(f"{key}_params", {}).get("explained_variance_ratio", []))
                     for key in data.obsm
                 },
+                "loading_embeddings": [key for key in data.obsm if f"{key}_loadings" in data.varm],
+                "cluster_labels": list(
+                    dict.fromkeys(
+                        step["parameters"]["key"]
+                        for step in json.loads(workbench_meta.get("history_json", "[]"))
+                        if step.get("operation") == "cluster"
+                        and step.get("parameters", {}).get("key") in data.obs
+                        and (not has_derived_obs or step["parameters"]["key"] in derived_obs)
+                    )
+                ),
                 "observations": values,
                 "feature_columns": list(data.var.columns),
                 "history": state.history(),
@@ -245,7 +283,7 @@ class AnalysisWorkflow:
                 and state.result("supervised").supports_latent_scores,
                 "settings": analysis_settings(project),
                 "legend": project.views.get("legend", "right"),
-                "figures": sorted(project.views.get("figures", {})),
+                "figures": valid_figures,
             }
 
     def saved_figure(self, identity, key):
@@ -255,6 +293,12 @@ class AnalysisWorkflow:
             if key not in figures:
                 raise ValueError("图形不存在或已失效。")
             value = stored_figure(figures[key])
+            if key == "set_comparison":
+                from scMM.util.lipid_annotation import check_candidate_figure
+
+                check_candidate_figure(
+                    project.workspace.require_data(), value["layout"].get("meta") or {}
+                )
             rebind_figure_identity(
                 value, project.workspace, kind=key, identities=project_result_identities(project)
             )
@@ -490,8 +534,80 @@ class AnalysisWorkflow:
     def analysis_plot(self, identity, revision, kind, options):
         if kind in _bundled.PLOTS:
             self.require_plugin(_bundled.PLOTS[kind])
+        detached_kinds = {"pertpy", "cluster_diagnostics", "wgcna", "pls_permutation"}
+        detached_figure = None
+        detached_revision = revision
+        if kind in detached_kinds:
+            with self.access(identity) as workspace:
+                workspace.check(revision)
+                project = workspace.require_project()
+                state = project.workspace
+                data = state.require_data()
+                detached_options = options.copy()
+                checked_revision = workspace.revision
+                project_root = str(self.store.root)
+                if kind == "pls_permutation":
+                    if "supervised" not in state.results:
+                        raise ValueError("请先训练当前工作区的监督模型。")
+                    analyzer = state.result("supervised")
+                    snapshot = None
+                    run = None
+                elif kind == "cluster_diagnostics":
+                    workbench_meta = data.uns.get("scmm_workbench", {})
+                    has_derived = "derived_obs" in workbench_meta
+                    derived = set(workbench_meta.get("derived_obs", []))
+                    history = json.loads(workbench_meta.get("history_json", "[]"))
+                    run = next(
+                        (
+                            step["parameters"]
+                            for step in reversed(history)
+                            if step.get("operation") == "cluster"
+                            and step.get("parameters", {}).get("key")
+                            == detached_options["cluster_key"]
+                            and (not has_derived or detached_options["cluster_key"] in derived)
+                        ),
+                        None,
+                    )
+                    if run is None:
+                        raise ValueError("该聚类标签没有可核实的输入记录。")
+                    snapshot = data.copy()
+                    analyzer = None
+                else:
+                    snapshot = data.copy()
+                    analyzer = None
+                    run = None
+            if kind == "wgcna":
+                from scMM.analysis.wgcna import wgcna_figure
+
+                detached_figure = wgcna_figure(snapshot, **detached_options)
+            elif kind == "pertpy":
+                from .pertpy_plots import pertpy_figure
+
+                detached_figure = pertpy_figure(
+                    snapshot, project_root=project_root, **detached_options
+                )
+            elif kind == "pls_permutation":
+                from scMM.analysis.supervised_diagnostics import pls_permutation
+
+                detached_figure = pls_permutation(analyzer, **detached_options)
+            else:
+                from functools import partial
+
+                from scMM.analysis.visual_diagnostics import clustering_diagnostics
+
+                from .cluster_diagnostics_job import refit
+
+                detached_figure = clustering_diagnostics(
+                    snapshot,
+                    representation=run["source"],
+                    method=run["method"],
+                    fit_options=run.get("effective_parameters", {}),
+                    refit=partial(refit, project_root=project_root),
+                    **detached_options,
+                )
+            detached_revision = checked_revision
         with self.access(identity) as workspace:
-            workspace.check(revision)
+            workspace.check(detached_revision)
             project = workspace.require_project()
             state = project.workspace
             data = state.require_data()
@@ -506,7 +622,9 @@ class AnalysisWorkflow:
                     "workspace": self.view(workspace),
                     "value": self.saved_figure(identity, kind),
                 }
-            if kind in {"target_correlations", "association", "set_comparison"}:
+            if detached_figure is not None:
+                figure = detached_figure
+            elif kind in {"target_correlations", "association", "set_comparison"}:
                 from scMM.analysis.exploration import association, correlated_features, memberships
 
                 figure = {
@@ -516,6 +634,24 @@ class AnalysisWorkflow:
                 }[kind](data, **options)
             elif kind == "embedding":
                 figure = embedding_figure(data, **options)
+            elif kind == "pca_loadings":
+                from scMM.analysis.visual_diagnostics import loadings
+
+                figure = loadings(data, **options)
+            elif kind == "group_comparison":
+                from scMM.analysis.visual_diagnostics import group_comparison
+
+                figure = group_comparison(data, **options)
+            elif kind == "cluster_trajectory":
+                from scMM.analysis.cluster_trajectory import trajectory_figure
+
+                figure = trajectory_figure(data, **options)
+            elif kind == "model_effects":
+                from scMM.analysis.supervised_diagnostics import fitted_figure
+
+                if "supervised" not in state.results:
+                    raise ValueError("请先训练当前工作区的监督模型。")
+                figure = fitted_figure(state.result("supervised"), **options)
             elif kind == "volcano":
                 figure = volcano_figure(
                     self.result_value(project, "differential")["table"], **options
@@ -589,7 +725,6 @@ class AnalysisWorkflow:
                     "parameters": {**options, **({"scope": scope} if scope is not None else {})},
                     "observation_dependencies": sorted(
                         set((figure.layout.meta or {}).get("observation_dependencies", []))
-                        | set((figure.layout.meta or {}).get("observation_dependencies", []))
                         | (
                             {options["color"][4:]}
                             if kind == "embedding"
@@ -648,7 +783,14 @@ class AnalysisWorkflow:
             figure.update_layout(
                 meta={**(figure.layout.meta or {}), "export_tables": export_tables}
             )
-            payload = figure_view(style_figure(figure))
+            styled = style_figure(figure)
+            if (
+                kind == "set_comparison"
+                and options.get("composition")
+                and options.get("composition_fraction", False)
+            ):
+                styled.update_yaxes(tickformat=".0%")
+            payload = figure_view(styled)
             if parent:
                 if parent in state.results:
                     state._result_identities[parent] = result_identity

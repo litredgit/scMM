@@ -125,6 +125,7 @@ def load_raw_file(
     rt_range=None,
     frame_range=None,
     spectrum_hook=None,
+    eic_method="assigned_centroid",
 ) -> DatasetState:
     """Load and align one raw file without performing cell preprocessing."""
     config = _raw_config(
@@ -145,7 +146,7 @@ def load_raw_file(
         load_options["raw_timezone"] = raw_timezone
     experiment, file_meta = load_single_file(str(file_path), format="auto", **load_options)
     return align_raw_experiment(
-        experiment, file_meta, file_path, config, spectrum_hook=spectrum_hook
+        experiment, file_meta, file_path, config, spectrum_hook=spectrum_hook, eic_method=eic_method
     )
 
 
@@ -158,6 +159,7 @@ def align_raw_experiment(
     targets=None,
     reference=None,
     spectrum_hook=None,
+    eic_method="assigned_centroid",
 ) -> DatasetState:
     """Share production feature selection/alignment with already-loaded previews."""
     file_meta = dict(file_meta)
@@ -174,6 +176,7 @@ def align_raw_experiment(
         rt_range=config.rt_range,
         frame_range=config.frame_range,
         reference=reference,
+        eic_method=eic_method,
     )
     _annotate_single_file_frames(peak_meta, file_meta)
     peak_meta["source_file"] = Path(file_path).name
@@ -186,6 +189,7 @@ def align_raw_experiment(
         "original_frames": config.frame_range,
     }
     file_meta["peak_algorithm"] = "valley_centroid_v1"
+    file_meta["eic_method"] = eic_method
     return DatasetState(
         data,
         peak_meta,

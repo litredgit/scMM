@@ -21,10 +21,18 @@ def align_frame(
     rt_range=None,
     frame_range=None,
     reference=None,
+    eic_method="assigned_centroid",
     **kwargs,
 ):
     """Align scan peaks, optionally returning a separately matched reference frame."""
     _validate_alignment_options(ppm, aggregate)
+    if eic_method not in {
+        "assigned_centroid",
+        "nearest_centroid",
+        "profile_window",
+        "profile_linear",
+    }:
+        raise ValueError("unknown EIC extraction method")
     targets = np.asarray(mz_list, dtype=np.float64)
     if targets.ndim != 1 or targets.size == 0:
         raise ValueError("mz_list must be a non-empty 1D array-like.")
@@ -46,7 +54,7 @@ def align_frame(
             raise TypeError("out and dtype must agree")
         if out.ndim != 2 or out.shape[1] != len(targets) or not out.flags.writeable:
             raise ValueError("out must be writable with shape (selected scans, targets)")
-    frame_ids, retention_times = [], []
+    frame_ids, retention_times, total_intensities = [], [], []
     reference_targets = np.unique(reference[0]) if reference is not None else np.empty(0)
     width = len(targets) + len(reference_targets)
     buffer_size = len(out) if out is not None else 256
@@ -70,23 +78,39 @@ def align_frame(
             combined.fill(0)
             row = combined[: len(targets)]
             reference_row = combined[len(targets) :]
-            mz, intensity = extract_peaks(spectrum, dtype=peak_dtype, **peak_options)
+            raw_mz, raw_intensity = spectrum.get_peaks()
+            raw_intensity_arr = np.asarray(raw_intensity, dtype=np.float64)
+            finite_intensity = raw_intensity_arr[np.isfinite(raw_intensity_arr)]
+            total_intensities.append(float(finite_intensity.sum(dtype=np.float64)))
+            is_centroid = (
+                not spectrum.is_profile
+                if hasattr(spectrum, "is_profile")
+                else spectrum.getType() == oms.SpectrumSettings.SpectrumType.CENTROID
+            )
+            if eic_method.startswith("profile_") or (
+                eic_method == "nearest_centroid" and is_centroid
+            ):
+                mz, intensity = raw_mz, raw_intensity
+            else:
+                mz, intensity = extract_peaks(spectrum, dtype=peak_dtype, **peak_options)
             if mz.size:
                 mz, intensity = _sort_extracted_peaks(mz, intensity)
-                target_indices, matched_intensity = _match_target_peaks(
-                    sorted_targets,
-                    mz,
-                    intensity,
-                    ppm,
-                )
-                _aggregate_target_intensity(
-                    row, original_columns[target_indices], matched_intensity, aggregate
-                )
-                if reference is not None:
-                    indices, values = _match_target_peaks(
-                        reference_targets, mz, intensity, reference[1]
+                if eic_method == "assigned_centroid":
+                    indices, intensities = _match_target_peaks(sorted_targets, mz, intensity, ppm)
+                    _aggregate_target_intensity(
+                        row, original_columns[indices], intensities, aggregate
                     )
-                    _aggregate_target_intensity(reference_row, indices, values, aggregate)
+                    if reference is not None:
+                        indices, values = _match_target_peaks(
+                            reference_targets, mz, intensity, reference[1]
+                        )
+                        _aggregate_target_intensity(reference_row, indices, values, aggregate)
+                else:
+                    row[:] = target_eic(targets, mz, intensity, ppm, eic_method)
+                    if reference is not None:
+                        reference_row[:] = target_eic(
+                            reference_targets, mz, intensity, reference[1], eic_method
+                        )
             frame_ids.append(frame_id)
             retention_times.append(spectrum.getRT())
             del spectrum
@@ -105,7 +129,7 @@ def align_frame(
         values = out
     frame = pd.DataFrame(values, index=frame_ids, columns=targets, copy=False)
     frame.index.name = "frame"
-    metadata = pd.DataFrame({"rt": retention_times}, index=frame_ids)
+    metadata = pd.DataFrame({"rt": retention_times, "ms1_tic": total_intensities}, index=frame_ids)
     if reference is not None:
         reference_frame = pd.DataFrame(
             aligned[:, len(targets) :], index=frame.index, columns=reference_targets, copy=False
@@ -115,10 +139,44 @@ def align_frame(
 
 
 def _validate_alignment_options(ppm: float, aggregate: str) -> None:
-    if ppm < 0:
+    if not np.isfinite(ppm) or ppm < 0:
         raise ValueError("ppm must be non-negative")
     if aggregate not in {"sum", "max"}:
         raise ValueError("aggregate must be 'sum' or 'max'")
+
+
+def target_eic(targets, mz, intensity, ppm, method):
+    """Quantify each target independently within its own mass tolerance."""
+    valid = np.isfinite(mz) & np.isfinite(intensity)
+    mz, intensity = mz[valid], intensity[valid]
+    if not len(mz):
+        return np.zeros(len(targets))
+    tolerance = targets * ppm * 1e-6
+    if method == "profile_window":
+        left = np.searchsorted(mz, targets - tolerance, side="left")
+        right = np.searchsorted(mz, targets + tolerance, side="right")
+        # Sum locally so a small peak after a large peak retains its precision.
+        return np.asarray(
+            [intensity[a:b].sum(dtype=np.float64) for a, b in zip(left, right, strict=True)]
+        )
+    positions = np.searchsorted(mz, targets)
+    left = (positions - 1).clip(0, len(mz) - 1)
+    right = positions.clip(0, len(mz) - 1)
+    left_gap, right_gap = targets - mz[left], mz[right] - targets
+    if method == "profile_linear":
+        exact = right_gap == 0
+        width = left_gap + right_gap
+        usable = (
+            (left_gap >= 0) & (right_gap >= 0) & (left_gap <= tolerance) & (right_gap <= tolerance)
+        )
+        fraction = np.divide(
+            left_gap, width, out=np.zeros_like(left_gap), where=usable & (width > 0)
+        )
+        signal = (1 - fraction) * intensity[left] + fraction * intensity[right]
+        return np.where(exact, intensity[right], np.where(usable, signal, 0))
+    take_left = np.abs(left_gap) <= np.abs(right_gap)
+    match = np.where(take_left, left, right)
+    return np.where(np.abs(mz[match] - targets) <= tolerance, intensity[match], 0)
 
 
 def _sorted_targets(targets: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
@@ -142,7 +200,7 @@ def _peak_options(kwargs: dict) -> dict:
 def _sort_extracted_peaks(mz, intensity) -> tuple[np.ndarray, np.ndarray]:
     mz = np.asarray(mz, dtype=np.float64)
     intensity = np.asarray(intensity, dtype=np.float64)
-    if mz.size >= 2 and np.any(np.diff(mz) < 0):
+    if mz.size >= 2 and not np.all(np.diff(mz) >= 0):
         order = np.argsort(mz)
         return mz[order], intensity[order]
     return mz, intensity

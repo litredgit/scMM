@@ -14,6 +14,8 @@ WORKERS = {
     "scMM.application.cell_preview": "细胞预览",
     "scMM.application.ion_worker": "离子归组",
     "scMM.plot._trend_worker": "趋势聚类",
+    "scMM.application.cluster_diagnostics_job": "聚类评估",
+    "_pertpy_worker.py": "Pertpy 扰动分析",
 }
 TASK_PATHS = (
     "*/processing/*/state.json",
@@ -26,7 +28,7 @@ TASK_PATHS = (
 
 def worker_kind(args):
     for module, kind in WORKERS.items():
-        if module in args:
+        if module in args or any(arg.endswith(module) for arg in args):
             return kind
     return None
 
@@ -35,14 +37,16 @@ def worker_paths(args):
     return [Path(arg).resolve() for arg in args[3:] if Path(arg).is_absolute()]
 
 
+def worker_project_root(process):
+    project_root = process.environ().get("SCMM_PROJECT_ROOT")
+    return Path(project_root).resolve() if project_root else None
+
+
 def owned_by_roots(process, args, roots):
-    paths = worker_paths(args)
-    if any(path.is_relative_to(root) for root in roots for path in paths):
-        return True
-    if "scMM.plot._trend_worker" in args:
-        project_root = process.environ().get("SCMM_PROJECT_ROOT")
-        return bool(project_root and Path(project_root).resolve() in roots)
-    return False
+    project_root = worker_project_root(process)
+    if project_root is not None:
+        return project_root in roots
+    return any(path.is_relative_to(root) for root in roots for path in worker_paths(args))
 
 
 def read_json(path, root):
@@ -166,7 +170,9 @@ def task_scan(roots):
             owned = owned_by_roots(process, args, roots)
             if owned and process.pid not in pids:
                 pids.add(process.pid)
-                if kind == "趋势聚类":
+                if kind in {"趋势聚类", "聚类评估", "Pertpy 扰动分析"}:
+                    if kind == "Pertpy 扰动分析" and args and Path(args[0]).name == "uv":
+                        continue
                     started = process.create_time()
                     tasks.append(
                         {

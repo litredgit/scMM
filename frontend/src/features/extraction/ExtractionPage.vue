@@ -40,11 +40,14 @@ const counts = computed(() => {
 })
 const signalSample = ref(''),
   signalFigure = shallowRef<Figure>()
+const signalTic = ref(false)
 async function loadSignal() {
+  signalFigure.value = undefined
   const result = await signalScope.run((read) =>
     read<{ value: { figure: Figure } }>('/extraction/signal', {
       path: path.value,
       sample_id: signalSample.value,
+      show_tic: signalTic.value,
     }),
   )
   if (result) signalFigure.value = result.value.figure
@@ -193,7 +196,7 @@ async function applySpectrumParameters() {
   )
 }
 const signalScope = useWorkspaceReads(
-  () => [path.value, signalSample.value],
+  () => [path.value, signalSample.value, signalTic.value],
   () => {
     if (signalSample.value && !signalFigure.value) void loadSignal()
   },
@@ -430,7 +433,7 @@ const parameterSections = [
     fields: ['cell_snr', 'cell_min_signal', 'baseline_filter_size', 'noise_window'],
   },
   { title: '特征保留', fields: ['feature_snr_threshold', 'max_zero_frac'] },
-  { title: '定量匹配', fields: ['ppm_tol'] },
+  { title: '定量匹配', fields: ['ppm_tol', 'eic_method'] },
   { title: '计算资源', fields: ['n_jobs', 'feature_block_size'] },
 ]
 const comparisonSection = ref(parameterSections[0]!.title)
@@ -939,6 +942,16 @@ useViewState('extraction', {
                       <p v-if="signalError" role="alert">
                         {{ signalError }} <button class="preview" @click="loadSignal">重试</button>
                       </p>
+                      <label
+                        >批次信号<select
+                          v-model="signalTic"
+                          :disabled="store.busy || signalLoading"
+                          @change="loadSignal"
+                        >
+                          <option :value="false">参考离子 EIC</option>
+                          <option :value="true">已保存的 MS1 TIC</option>
+                        </select></label
+                      >
                       <CellWindowPlot
                         v-if="signalFigure"
                         :figure="signalFigure"

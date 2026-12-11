@@ -20,6 +20,7 @@ const selected = computed(() => lists.value.find((item) => item.id === listId.va
 const file = ref<File>()
 const fileInput = ref<HTMLInputElement>()
 const name = ref('')
+const combination = ref({ name: '', list_ids: ['', ''], expression: 'A OR B', ppm: 10 })
 const listPreview = ref<number[]>()
 const massPage = ref(0)
 const context = () => [store.current?.workspace_id, store.project?.path]
@@ -42,6 +43,7 @@ watch(
   () => {
     strategy.value = store.project?.manifest.feature_strategy ?? 'shared'
     listId.value = String(store.project?.manifest.feature_list_id ?? '')
+    combination.value = { name: '', list_ids: ['', ''], expression: 'A OR B', ppm: 10 }
     if (store.project) void refresh()
   },
   { immediate: true },
@@ -89,6 +91,15 @@ async function apply() {
     'PUT',
     '特征来源已应用。',
   )
+}
+
+async function combine() {
+  const original = JSON.stringify(context())
+  const result = await store.command<MassList>('/extraction/lists/combine', combination.value)
+  if (!result || original !== JSON.stringify(context())) return
+  if (!lists.value.some((item) => item.id === result.id)) lists.value.push(result)
+  strategy.value = 'list'
+  listId.value = result.id
 }
 
 const edited = computed(
@@ -189,6 +200,59 @@ watch(
       <p class="muted" v-else>
         每行一个 m/z，或带 mz / m/z 表头的 CSV、TSV。保存项目后可再次选用。
       </p>
+    </details>
+    <details>
+      <summary>组合已有 m/z 清单</summary>
+      <fieldset class="field-grid" :disabled="store.busy || props.active">
+        <label v-for="(_, index) in combination.list_ids" :key="index">
+          清单 {{ String.fromCharCode(65 + index) }}
+          <select v-model="combination.list_ids[index]">
+            <option value="">选择清单</option>
+            <option v-for="item in lists" :key="item.id" :value="item.id">{{ item.name }}</option>
+          </select>
+        </label>
+        <label>表达式<input v-model="combination.expression" maxlength="180" /></label>
+        <label
+          >匹配容差（ppm）<input
+            v-model.number="combination.ppm"
+            type="number"
+            min="0"
+            max="1000"
+            step="any"
+        /></label>
+        <label>新清单名称<input v-model="combination.name" maxlength="100" /></label>
+      </fieldset>
+      <div class="actions">
+        <button
+          :disabled="store.busy || props.active || combination.list_ids.length >= 12"
+          @click="combination.list_ids.push('')"
+        >
+          增加清单输入
+        </button>
+        <button
+          :disabled="store.busy || props.active || combination.list_ids.length <= 2"
+          @click="combination.list_ids.pop()"
+        >
+          移除末项输入
+        </button>
+        <button
+          class="save"
+          :disabled="
+            store.busy ||
+            props.active ||
+            !combination.name.trim() ||
+            !combination.expression.trim() ||
+            typeof combination.ppm !== 'number' ||
+            !Number.isFinite(combination.ppm) ||
+            combination.ppm < 0 ||
+            combination.ppm > 1000 ||
+            combination.list_ids.includes('')
+          "
+          @click="combine"
+        >
+          生成组合清单
+        </button>
+      </div>
     </details>
   </div>
 </template>

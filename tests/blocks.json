@@ -10,7 +10,8 @@
         "tests/domain/test_optional_processing.py",
         "tests/domain/test_extraction_preview.py",
         "tests/domain/test_thermo_raw.py",
-        "tests/domain/test_thermo_pipeline.py"
+        "tests/domain/test_thermo_pipeline.py",
+        "tests/domain/test_snapshot_040_spectra.py"
       ],
       "sources": [
         "scMM/file/selection.py",
@@ -20,6 +21,8 @@
         "scMM/file/_alignment.py",
         "scMM/file/_dataset_loading.py",
         "scMM/file/_sequential.py",
+        "scMM/file/lockmass.py",
+        "scMM/file/prm.py",
         "scMM/file/readers/*",
         "scMM/util/peak.py",
         "scMM/util/_cell_snr.py",
@@ -71,7 +74,8 @@
         "tests/domain/test_signal_diagnostics.py",
         "tests/domain/test_probability_diagnostics.py",
         "tests/domain/test_unified_embedding.py",
-        "tests/domain/test_extended_analysis.py"
+        "tests/domain/test_extended_analysis.py",
+        "tests/domain/test_snapshot_040_ports.py"
       ],
       "sources": [
         "scMM/analysis/exploration.py",
@@ -81,7 +85,7 @@
         "scMM/analysis/markers.py"
       ],
       "downstream": ["workbench", "processing", "plotting"],
-      "extras": ["plot", "cluster", "supervised"]
+      "extras": ["web", "plot", "cluster", "supervised"]
     },
     "ion-grouping": {
       "kind": "python",
@@ -267,7 +271,10 @@
         "scMM/application/maintenance_runner.py",
         "scMM/application/deployment_maintenance.py",
         "scMM/application/deployment_client.py",
-        "scMM/application/module_exchange.py"
+        "scMM/application/module_exchange.py",
+        "scMM/application/cluster_diagnostics_job.py",
+        "scMM/application/pertpy_plots.py",
+        "scMM/application/_pertpy_worker.py"
       ],
       "downstream": ["api-ions", "api", "api-lipids", "plotting", "time"],
       "extras": []
@@ -283,7 +290,8 @@
         "tests/api/test_web_cli.py",
         "tests/api/test_maintenance.py",
         "tests/api/test_deployment_maintenance.py",
-        "tests/api/test_module_exchange.py"
+        "tests/api/test_module_exchange.py",
+        "tests/application/test_snapshot_040_workbench.py"
       ],
       "sources": [
         "scMM/api/cli.py",

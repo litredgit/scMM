@@ -29,6 +29,11 @@ def upload_list(body: s.MzListUpload, manager: Service, identity: Identity):
     return manager.upload_extraction_list(identity, **body.model_dump())
 
 
+@router.post("/workspace/extraction/lists/combine")
+def combine_lists(body: s.MzListExpression, manager: Service, identity: Identity):
+    return manager.combine_extraction_lists(identity, **body.model_dump())
+
+
 @router.put("/workspace/extraction/feature-source")
 def feature_source(body: s.FeatureSource, manager: Service, identity: Identity):
     return manager.set_feature_source(identity, **body.model_dump())
@@ -63,7 +68,7 @@ def review_batch(body: s.ReviewBatch, manager: Service, identity: Identity):
 
 @router.post("/workspace/extraction/signal")
 def batch_signal(body: s.BatchSignal, manager: Service, identity: Identity):
-    return manager.batch_signal(identity, body.revision, body.path, body.sample_id)
+    return manager.batch_signal(identity, **body.model_dump())
 
 
 @router.post("/workspace/extraction/windows")

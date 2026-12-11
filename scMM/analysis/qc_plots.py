@@ -13,6 +13,12 @@ from scMM.plot.presentation import style_figure
 from .exploration import vector
 from .plot_scope import group_display_names
 
+WINDOW_METRICS = {
+    "cell_scan_count": "Cell window (scans)",
+    "cell_window_duration_s": "Cell window duration (s)",
+    "cell_peak_fwhm_s": "Reference EIC FWHM (s)",
+}
+
 
 def _labels(data, key):
     if key not in data.obs:
@@ -44,7 +50,18 @@ def distribution_figure(
             title = "Total intensity per observation"
     else:
         values, _ = vector(data, metric, layer)
-        title = f"Intensity · {metric[8:]}" if metric.startswith("feature:") else metric[4:]
+        title = (
+            f"Intensity · {metric[8:]}"
+            if metric.startswith("feature:")
+            else metric.removeprefix("obs:").removeprefix("embedding:")
+        )
+        if metric.startswith("obs:"):
+            if title.startswith("reference_peak_fwhm_s_"):
+                title = (
+                    f"Reference EIC FWHM · m/z {title.removeprefix('reference_peak_fwhm_s_')} (s)"
+                )
+            else:
+                title = WINDOW_METRICS.get(title, title)
     keep = np.isfinite(values) & groups.notna().to_numpy()
     if not keep.any():
         raise ValueError("所选指标与分组没有共同有效数据。")

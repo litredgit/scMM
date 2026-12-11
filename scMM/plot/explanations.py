@@ -5,7 +5,16 @@ import pandas as pd
 import plotly.graph_objects as go
 
 
-def shap_figure(result, kind="shap_plot", *, class_index=0, cell_index=0, feature=None, top=20):
+def shap_figure(
+    result,
+    kind="shap_plot",
+    *,
+    class_index=0,
+    cell_index=0,
+    feature=None,
+    top=20,
+    color_feature=None,
+):
     values = np.asarray(result["values"])
     base = np.asarray(result["base_values"])
     data = np.asarray(result["data"])
@@ -80,11 +89,24 @@ def shap_figure(result, kind="shap_plot", *, class_index=0, cell_index=0, featur
         if feature not in names:
             raise ValueError("请选择有效特征。")
         index = names.index(feature)
+        if color_feature and color_feature not in names:
+            raise ValueError("请选择有效的着色特征。")
+        marker = (
+            None
+            if not color_feature
+            else dict(
+                color=data[:, names.index(color_feature)],
+                colorscale="Viridis",
+                showscale=True,
+                colorbar=dict(title=color_feature),
+            )
+        )
         figure.add_scatter(
             x=data[:, index],
             y=selected[:, index],
             mode="markers",
             customdata=np.asarray(result["obs_names"])[:, None],
+            marker=marker,
         )
         figure.update_layout(xaxis_title=feature, yaxis_title="SHAP")
     tables = {"input.csv": pd.DataFrame(data, index=result["obs_names"], columns=names).to_csv()}

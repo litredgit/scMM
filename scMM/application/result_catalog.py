@@ -27,7 +27,7 @@ RESULTS = {
     "network": ResultSpec("network", ("network_plot",), "network.csv"),
     "supervised": ResultSpec(
         "train",
-        ("roc", "pr", "calibration", "confusion"),
+        ("roc", "pr", "calibration", "confusion", "model_effects", "pls_permutation"),
         "supervised.json",
         ("label_key", "group_key"),
         ("shap",),
@@ -42,6 +42,12 @@ RESULT_NAMES = {spec.operation: name for name, spec in RESULTS.items()}
 RESULT_PLOTS = {name: spec.plots for name, spec in RESULTS.items()}
 # Independent plots use only their explicit observation dependencies and X/layer.
 INDEPENDENT_PLOTS = (
+    "pertpy",
+    "cluster_trajectory",
+    "wgcna",
+    "group_comparison",
+    "pca_loadings",
+    "cluster_diagnostics",
     "feature_scatter",
     "feature_embedding",
     "stability",
@@ -177,9 +183,10 @@ def frontend_contract():
         "save_latent": {"plots": []},
     }
     for name, spec in RESULTS.items():
+        automatic_count = {"differential": 1, "supervised": 4}.get(name, len(spec.plots))
         operations[spec.operation] = {
             "result": name,
-            "plots": list(spec.plots[:1] if name == "differential" else spec.plots),
+            "plots": list(spec.plots[:automatic_count]),
         }
     return {
         "operations": operations,

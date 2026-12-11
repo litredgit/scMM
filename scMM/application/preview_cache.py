@@ -31,7 +31,7 @@ def signature(path, parameters, mz_list=None):
     if params.get("method_plugins") == {}:
         params.pop("method_plugins")
     identity = {
-        "version": 6,
+        "version": 7,
         "file": file_identity(path),
         "parameters": json.loads(json.dumps(params)),
     }

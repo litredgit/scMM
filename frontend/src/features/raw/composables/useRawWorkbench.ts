@@ -66,6 +66,7 @@ export function useRawWorkbench() {
     autoRanges,
     preset,
   } = form
+  const { reset: _reset, eicMethod, ...spectraState } = spectra
   useViewState('raw', {
     sample,
     opened,
@@ -83,6 +84,7 @@ export function useRawWorkbench() {
     fast,
     normalize,
     bins,
+    eicMethod,
     jobNote,
     cellCount,
     effectiveParameters,
@@ -93,13 +95,13 @@ export function useRawWorkbench() {
     preset,
   })
   const { connect: _connect, assignParams: _assign, valueParams: _values, ...formState } = form
-  const { reset: _reset, ...spectraState } = spectra
   return {
     store,
     auth,
     sample,
     ...formState,
     ...spectraState,
+    eicMethod,
     job: preview.job,
     jobNote,
     cellCount,

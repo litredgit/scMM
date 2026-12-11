@@ -121,6 +121,18 @@ function unit(key: string) {
               <option value="union">任一参考离子满足</option>
               <option value="intersection">全部参考离子满足</option>
             </select>
+            <select
+              v-else-if="key === 'eic_method'"
+              v-model="model[key]"
+              :aria-label="fieldId(key)"
+              :disabled="disabled"
+              @change="emit('edited')"
+            >
+              <option value="assigned_centroid">按质心分配（默认）</option>
+              <option value="nearest_centroid">逐目标最近质心</option>
+              <option value="profile_window">窗口 Profile 强度之和</option>
+              <option value="profile_linear">Profile 线性插值</option>
+            </select>
             <MassListInput
               v-else-if="key === 'reference_mz'"
               v-model="model[key]"

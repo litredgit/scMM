@@ -127,7 +127,18 @@ def result_metadata(data, key):
     return json.loads(json.dumps(_plain(metadata), cls=PlotlyJSONEncoder))
 
 
-def time_figure(data, *, key, coordinate_key=None, plot_top_n=30, display_standardize=True):
+def time_figure(
+    data,
+    *,
+    key,
+    coordinate_key=None,
+    plot_top_n=30,
+    display_standardize=True,
+    trend_feature=None,
+    trend_style="scatter",
+    branch=None,
+    cluster_heatmaps=False,
+):
     import plotly.graph_objects as go
 
     run = require_run(data, key)
@@ -143,19 +154,32 @@ def time_figure(data, *, key, coordinate_key=None, plot_top_n=30, display_standa
         for column in range(coordinates.shape[1]):
             cells[f"plot_coordinate_{column}"] = coordinates[:, column]
         tables["cells"] = cells
+        colored = "pseudotime" if branch is None else branch
+        if colored not in cells or (branch is not None and not branch.startswith("branch_")):
+            raise ValueError("所选命运概率列不存在。")
         figure = go.Figure(
             go.Scatter(
                 x=coordinates[:, 0],
                 y=coordinates[:, 1],
                 mode="markers",
                 marker={
-                    "color": cells["pseudotime"],
+                    "color": cells[colored],
                     "colorscale": "Viridis",
                     "showscale": True,
-                    "colorbar": {"title": "Pseudotime"},
+                    "colorbar": {
+                        "title": "Pseudotime" if branch is None else f"Fate probability · {branch}"
+                    },
                 },
-                customdata=np.column_stack([cells["cell_id"], cells["pseudotime"]]),
-                hovertemplate="Cell %{customdata[0]}<br>Pseudotime %{customdata[1]}<extra></extra>",
+                customdata=(
+                    np.column_stack([cells["cell_id"], cells["pseudotime"]])
+                    if branch is None
+                    else np.column_stack([cells["cell_id"], cells["pseudotime"], cells[colored]])
+                ),
+                hovertemplate=(
+                    "Cell %{customdata[0]}<br>Pseudotime %{customdata[1]}<extra></extra>"
+                    if branch is None
+                    else f"Cell %{{customdata[0]}}<br>Pseudotime %{{customdata[1]}}<br>{branch} %{{customdata[2]}}<extra></extra>"
+                ),
                 name="Cells",
             )
         )
@@ -185,14 +209,20 @@ def time_figure(data, *, key, coordinate_key=None, plot_top_n=30, display_standa
 
         if coordinate_key is not None:
             raise ValueError("趋势聚类图使用时间窗口，不接受嵌入坐标")
-        figure, notes = cluster_figure(data, key, run)
+        figure, notes = cluster_figure(data, key, run, heatmaps=cluster_heatmaps)
         inputs = []
     elif run["kind"] == "trends":
         from .time_trends import trend_figure
 
         if coordinate_key is not None:
             raise ValueError("趋势热图使用时间窗口，不接受嵌入坐标")
-        figure, notes = trend_figure(data, key, run, plot_top_n, display_standardize)
+        if trend_feature is None:
+            figure, notes = trend_figure(data, key, run, plot_top_n, display_standardize)
+        else:
+            from .time_trends import feature_trend_figure
+
+            figure, notes, points = feature_trend_figure(data, key, run, trend_feature, trend_style)
+            tables["feature_points"] = points
         inputs = []
     elif run["kind"] == "velocity":
         if coordinate_key is not None:

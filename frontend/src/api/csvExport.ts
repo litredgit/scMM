@@ -58,10 +58,16 @@ export function openMatrixCsv(
   openCsvExport({ filename, isCurrent: options.isCurrent, matrix: true, load, quick: load })
 }
 
-export function openCsvText(filename: string, text: string, isCurrent?: () => boolean) {
+export function openCsvText(
+  filename: string,
+  text: string,
+  isCurrent?: () => boolean,
+  verify?: CsvExportRequest['verify'],
+) {
   openCsvExport({
     filename,
     isCurrent,
+    verify,
     load: async () => new Blob([text], { type: 'text/csv;charset=utf-8' }),
   })
 }

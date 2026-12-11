@@ -554,7 +554,13 @@ export function useAnalysis() {
               : [projection.x, projection.y],
           }
         : kind === 'volcano'
-          ? { ...volcano }
+          ? {
+              fdr: volcano.fdr,
+              fold_change: volcano.fold_change,
+              labels: volcano.labels,
+              order: volcano.order,
+              manual_labels: volcano.label_selected ? selectedFeatures.value : [],
+            }
           : kind === 'violin'
             ? {
                 features: selectedFeatures.value,

@@ -8,7 +8,7 @@ STATES = {"raw", "normalized", "transformed", "unknown"}
 
 def transformed_state(state, operation, parameters=None):
     """Classify an operation without inferring an unknown input's origin."""
-    if operation == "impute":
+    if operation in {"impute", "batch_correction"}:
         return "transformed"
     if operation == "normalize":
         if (parameters or {}).get("method") not in {"total", "max", "pqn"}:

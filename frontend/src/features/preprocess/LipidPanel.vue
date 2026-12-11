@@ -12,6 +12,7 @@ import LipidNetworkOptions from './LipidNetworkOptions.vue'
 import LipidNetworkPanel from './LipidNetworkPanel.vue'
 import AnnotationSpectrum from '../annotation/AnnotationSpectrum.vue'
 import ProfileReviewPanel from '../annotation/ProfileReviewPanel.vue'
+import PrmExport from '../annotation/PrmExport.vue'
 import type { ProfileCandidate } from '../annotation/profileReview'
 import { ms2Label, type CandidateGroup } from './lipids'
 import { useLipidPanel } from './useLipidPanel'
@@ -1363,6 +1364,13 @@ watch(
         </details>
       </div>
     </section>
+    <PrmExport
+      v-if="validVersion"
+      :key="`${sourceId}:${version}`"
+      :source="sourceId"
+      :version="version"
+      :feature="feature"
+    />
     <details
       v-if="results && !results.parameters.mass_only && source.quantitation_available"
       :open="showCharts"

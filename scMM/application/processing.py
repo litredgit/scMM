@@ -21,6 +21,7 @@ class ProcessingParameters:
 
     ref_mz: float
     ppm_tol: float = 10.0
+    eic_method: str = "assigned_centroid"
     resolution: float = 35_000.0
     resample_points_per_fwhm: float = 5.0
     ms_peak_snr_threshold: float = 10.0
@@ -53,6 +54,13 @@ class ProcessingParameters:
         validate_mz_range((self.mz_min, self.mz_max), self.ref_mz)
         if self.extraction_method != "snr_v1":
             raise ValueError("Only snr_v1 extraction is supported")
+        if self.eic_method not in {
+            "assigned_centroid",
+            "nearest_centroid",
+            "profile_window",
+            "profile_linear",
+        }:
+            raise ValueError("unknown EIC extraction method")
         from scMM.plugins._extraction import validate_selection
 
         validate_selection(self.method_plugins)

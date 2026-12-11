@@ -59,6 +59,9 @@ class RawPlot(Controls):
         default_factory=lambda: [100.0, 1000.0], min_length=2, max_length=2
     )
     references: list[float] = Field(default_factory=list, max_length=100)
+    eic_method: Literal[
+        "configured", "assigned_centroid", "nearest_centroid", "profile_window", "profile_linear"
+    ] = "profile_window"
     ppm: float = Field(default=10.0, gt=0)
     scan_index: int = Field(default=0, ge=0)
     fast: bool = True
@@ -66,6 +69,16 @@ class RawPlot(Controls):
     resolution: float = Field(default=35000.0, gt=0)
     points_per_fwhm: float = Field(default=3.0, gt=0)
     normalize: bool = False
+
+
+class LockMassQc(RevisionRequest):
+    sample_id: str = Field(min_length=1)
+    masses: list[float] = Field(min_length=1, max_length=12)
+    search_ppm: float = Field(default=20, gt=0, le=200)
+    agreement_ppm: float = Field(default=3, ge=0, le=50)
+    min_hits: int = Field(default=1, ge=1, le=12)
+    min_intensity: float = Field(default=0, ge=0, allow_inf_nan=False)
+    rt_range: list[float] | None = Field(default=None, min_length=2, max_length=2)
 
 
 class RawDiagnostic(Controls):
@@ -101,6 +114,13 @@ class FeatureSource(RevisionRequest):
     list_id: str | None = Field(default=None, max_length=100)
 
 
+class MzListExpression(RevisionRequest):
+    name: str = Field(min_length=1, max_length=100)
+    list_ids: list[str] = Field(min_length=2, max_length=12)
+    expression: str = Field(min_length=1, max_length=180)
+    ppm: float = Field(ge=0, le=1000)
+
+
 class BatchSpectrum(BatchRequest):
     sample_id: str | None = None
 
@@ -133,6 +153,7 @@ class Operation(RevisionRequest):
         "filter",
         "normalize",
         "impute",
+        "batch_correction",
         "remove_outliers",
         "restore",
         "reset",
@@ -185,6 +206,15 @@ class Impute(Controls):
     method: Literal["mean", "median", "most_frequent", "knn"] = "median"
     n_neighbors: int = Field(default=5, ge=1)
     weights: Literal["uniform", "distance"] = "uniform"
+
+
+class BatchCorrection(Controls):
+    method: Literal["location_scale", "linear", "combat"] = "linear"
+    batch_key: str = Field(min_length=1)
+    layer: str | None = None
+    covariates: list[str] = Field(default_factory=list, max_length=20)
+    reference: str | None = None
+    scale: bool = False
 
 
 class Outliers(Controls):
@@ -311,6 +341,18 @@ class Association(Controls):
     seed: int = Field(default=42, ge=0)
     include_zeros: bool = True
     method: Literal["pearson", "spearman", "kendall"] = "pearson"
+    style: Literal["scatter", "hexbin", "contour"] = "scatter"
+    x_margin: Literal["none", "histogram", "kde"] = "none"
+    y_margin: Literal["none", "histogram", "kde"] = "none"
+    bins: int = Field(default=35, ge=8, le=100)
+    kde_bandwidth: float = Field(default=1.0, ge=0.1, le=5)
+    contour_bandwidth: float = Field(default=1.2, ge=0.2, le=8)
+    contour_levels: int = Field(default=8, ge=2, le=24)
+    contour_cutoff: float = Field(default=0.07, ge=0.01, le=0.6)
+    contour_fill: bool = True
+    show_points: bool = True
+    group_key: str | None = None
+    groups: list[str] = Field(default_factory=list, max_length=12)
 
 
 class SetComparison(Controls):
@@ -323,6 +365,87 @@ class SetComparison(Controls):
     annotation_key: str | None = None
     kind: Literal["upset", "venn"] = "upset"
     top: int = Field(default=30, ge=1, le=200)
+    composition: bool = False
+    composition_fraction: bool = False
+
+
+class GroupComparison(Controls):
+    features: list[str] = Field(min_length=1, max_length=24)
+    group_key: str = Field(min_length=1)
+    groups: list[str] = Field(min_length=2, max_length=12)
+    control: str | None = None
+    layer: str | None = None
+    detection_layer: str | None = None
+    replicate_key: str | None = None
+    kind: Literal["bubble", "forest"] = "forest"
+    confidence: float = Field(default=0.95, gt=0, lt=1)
+
+
+class PcaLoadings(Controls):
+    embedding: str = Field(min_length=1)
+    x_component: int = Field(default=1, ge=1)
+    y_component: int | None = Field(default=None, ge=1)
+    label_key: str | None = None
+    top: int = Field(default=12, ge=1, le=100)
+
+
+class ClusterDiagnostics(Controls):
+    cluster_key: str = Field(min_length=1)
+    reference: str | None = None
+    view: Literal["profile", "reference", "scan", "stability"] = "profile"
+    parameter: Literal["n_clusters", "n_neighbors", "eps", "min_samples", "resolution"] | None = (
+        None
+    )
+    candidates: list[float] = Field(default_factory=list, max_length=12)
+    repeats: int = Field(default=0, ge=0, le=12)
+    seed: int = Field(default=42, ge=0, le=2147483647)
+
+
+class Wgcna(Controls):
+    layer: str | None = None
+    sample_key: str = ""
+    top_features: int = Field(default=300, ge=3, le=500)
+    method: Literal["pearson", "spearman"] = "pearson"
+    network: Literal["signed", "signed hybrid", "unsigned"] = "signed"
+    power: int = Field(default=0, ge=0, le=40)
+    min_module_size: int = Field(default=10, ge=2, le=500)
+    deep_split: int = Field(default=2, ge=0, le=4)
+    merge_height: float = Field(default=0.25, ge=0, le=2)
+    view: Literal["power", "tree", "tom", "eigengenes", "traits", "network"] = "power"
+    traits: list[str] = Field(default_factory=list, max_length=5)
+
+
+class ClusterTrajectory(Controls):
+    embedding: str = Field(min_length=1)
+    cluster_key: str = Field(min_length=1)
+    root: str = Field(min_length=1)
+    max_edge: float = Field(default=0, ge=0, allow_inf_nan=False)
+    anchors: list[str] = Field(default_factory=list, max_length=100)
+
+
+class ModelEffects(Controls):
+    output: int = Field(default=0, ge=0)
+    top: int = Field(default=20, ge=1, le=100)
+
+
+class PertpyPlot(Controls):
+    condition: str = Field(min_length=1)
+    control: str = Field(min_length=1)
+    group_names: list[str] = Field(min_length=2, max_length=12)
+    task: Literal["space", "distance", "latent", "composition"] = "space"
+    mode: Literal["CentroidSpace", "PseudobulkSpace", "DistanceSpace", "PCA", "LDA", "UMAP"] = (
+        "CentroidSpace"
+    )
+    layer: str | None = None
+    replicate_key: str | None = None
+    subgroup_key: str | None = None
+    reference: str | None = None
+    seed: int = Field(default=42, ge=0, le=2147483647)
+
+
+class PlsPermutation(Controls):
+    repetitions: int = Field(default=19, ge=9, le=99)
+    seed: int = Field(default=42, ge=0, le=2147483647)
 
 
 class Plot(RevisionRequest):
@@ -331,6 +454,14 @@ class Plot(RevisionRequest):
         "target_correlations",
         "association",
         "set_comparison",
+        "pca_loadings",
+        "cluster_diagnostics",
+        "group_comparison",
+        "wgcna",
+        "cluster_trajectory",
+        "model_effects",
+        "pls_permutation",
+        "pertpy",
         "embedding",
         "volcano",
         "violin",
@@ -425,6 +556,10 @@ class TimePlot(Controls):
     coordinate_key: str | None = None
     plot_top_n: int = Field(default=30, ge=1, le=500)
     display_standardize: bool = True
+    trend_feature: str | None = None
+    trend_style: Literal["scatter", "hexbin", "contour"] = "scatter"
+    branch: str | None = None
+    cluster_heatmaps: bool = False
 
 
 class ConfusionPlot(Controls):
@@ -477,6 +612,7 @@ class HeatmapPlot(ScopedPlot):
 
 
 class ShapPlot(Controls):
+    color_feature: str | None = None
     class_index: int = Field(default=0, ge=0)
     cell_index: int = Field(default=0, ge=0)
     feature: str | None = None
@@ -538,6 +674,7 @@ class FigurePDF(Controls):
 
 
 class BatchSignal(RevisionRequest):
+    show_tic: bool = False
     path: str
     sample_id: str
 
@@ -548,6 +685,7 @@ class CellWindows(RevisionRequest):
 
 
 class VolcanoPlot(Controls):
+    manual_labels: list[str] = Field(default_factory=list, max_length=100)
     fdr: float = Field(default=0.05, ge=0, le=1)
     fold_change: float = Field(default=1.0, ge=0)
     labels: int = Field(default=10, ge=0, le=100)
@@ -602,6 +740,7 @@ class Preferences(Controls):
 
 
 OPERATIONS = {
+    "batch_correction": BatchCorrection,
     "subset": Subset,
     "filter": Filter,
     "normalize": Normalize,
@@ -619,6 +758,14 @@ OPERATIONS = {
     "save_latent": Latent,
 }
 PLOTS = {
+    "pertpy": PertpyPlot,
+    "model_effects": ModelEffects,
+    "pls_permutation": PlsPermutation,
+    "cluster_trajectory": ClusterTrajectory,
+    "wgcna": Wgcna,
+    "group_comparison": GroupComparison,
+    "pca_loadings": PcaLoadings,
+    "cluster_diagnostics": ClusterDiagnostics,
     "target_correlations": TargetCorrelations,
     "association": Association,
     "set_comparison": SetComparison,

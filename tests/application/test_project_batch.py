@@ -16,6 +16,32 @@ from scMM.util.intensity import intensity_states
 from tests.support.project import setup_project
 
 
+def test_batch_rejects_mixed_eic_definitions_at_preflight_and_review(tmp_path):
+    project, catalog = setup_project(tmp_path)
+    request = preflight(project, catalog)
+    project.samples[1]["parameters"] = {
+        **project.manifest["parameters"],
+        "eic_method": "profile_window",
+    }
+    with pytest.raises(ValueError, match="EIC"):
+        preflight(project, catalog)
+    first, second = request["samples"]
+    first["parameters"].pop("eic_method")
+    second["parameters"]["eic_method"] = "profile_window"
+    folder = tmp_path / "previous_batch"
+    folder.mkdir()
+    write_json(folder / "request.json", request)
+    write_json(
+        folder / "state.json",
+        {
+            "status": "completed",
+            "samples": [{"id": item["id"], "status": "succeeded"} for item in (first, second)],
+        },
+    )
+    with pytest.raises(ValueError, match="EIC"):
+        reviewed_dataset(folder / "state.json", [first["id"], second["id"]])
+
+
 @pytest.mark.parametrize("strategy", ["shared", "independent"])
 def test_batch_real_mzml_review_and_stop(tmp_path, strategy):
     project, catalog = setup_project(tmp_path)

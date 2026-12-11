@@ -173,3 +173,36 @@ def imported(project, filename, name, text):
             "file_sha256": hashlib.sha256(text.encode()).hexdigest(),
         },
     )
+
+
+def combine(project, name, list_ids, expression, ppm):
+    from scMM.analysis.mass_lists import (
+        evaluate_mass_expression,
+        mass_expression_inputs,
+        parse_mass_expression,
+    )
+
+    aliases = {chr(ord("A") + index): value for index, value in enumerate(list_ids)}
+    tree = parse_mass_expression(expression, aliases)
+    inputs = {
+        alias: resolve(project, identifier)
+        for alias, identifier in aliases.items()
+        if alias in mass_expression_inputs(tree)
+    }
+    groups, excluded = evaluate_mass_expression(
+        tree, {alias: row["mz"] for alias, row in inputs.items()}, ppm
+    )
+    return add(
+        project,
+        name,
+        [float(np.median([mass for mass, _ in group])) for group in groups],
+        {
+            "type": "expression",
+            "expression": expression.strip().upper(),
+            "ppm": ppm,
+            "excluded": excluded,
+            "inputs": {
+                alias: {"id": row["id"], "sha256": row["sha256"]} for alias, row in inputs.items()
+            },
+        },
+    )

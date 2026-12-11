@@ -23,7 +23,11 @@ def _check_figure_identity(metadata, manager, identity):
         raise ValueError("图的来源身份格式无效。")
     if metadata.get("result_identity_valid") is False:
         raise ValueError("图的计算结果身份不明或已失效，请重新绘图。")
-    if not any(
+    parameters = metadata.get("parameters")
+    candidate_figure = metadata.get("candidate_annotation_version") or (
+        isinstance(parameters, dict) and parameters.get("entity") == "candidate"
+    )
+    if not candidate_figure and not any(
         metadata.get(key)
         for key in (
             "dataset_token",
@@ -39,6 +43,10 @@ def _check_figure_identity(metadata, manager, identity):
         return
     with manager.access(identity) as workspace:
         project = workspace.require_project()
+        if candidate_figure:
+            from scMM.util.lipid_annotation import check_candidate_figure
+
+            check_candidate_figure(project.workspace.require_data(), metadata)
         if metadata.get("batch_spectrum"):
             from scMM.application.extraction_spectra import batch_profile
             from scMM.application.project_batch import read_batch

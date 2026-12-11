@@ -3,6 +3,7 @@ import { useWorkspace } from '../../../stores/workspace'
 import { request } from '../../../api/client'
 import type { AnalysisTransport } from '../../analysis/types'
 import { useReadScope } from '../../../api/readScope'
+import { saveBlob } from '../../../api/workspaceDownload'
 
 type Binding = {
   reset(): void
@@ -92,7 +93,13 @@ export function useRawParameters(sample: Ref<string>) {
     {
       key: 'spectrum',
       label: '合谱与对齐',
-      fields: ['ppm_tol', 'resolution', 'resample_points_per_fwhm', 'ms_peak_snr_threshold'],
+      fields: [
+        'ppm_tol',
+        'eic_method',
+        'resolution',
+        'resample_points_per_fwhm',
+        'ms_peak_snr_threshold',
+      ],
     },
     { key: 'merge', label: '样本合并', fields: [] },
     { key: 'resources', label: '计算资源', fields: ['n_jobs', 'feature_block_size'] },
@@ -128,6 +135,69 @@ export function useRawParameters(sample: Ref<string>) {
             .map(Number)
         : result.reference_mz
     return result
+  }
+  function exportParameters() {
+    saveBlob(
+      new Blob(
+        [
+          JSON.stringify(
+            {
+              schema_version: 1,
+              format: 'scmm-extraction-parameters',
+              parameters: valueParams(),
+              strategy: strategy.value,
+              merge_ppm: mergePpm.value,
+              auto_ranges: autoRanges.value,
+            },
+            null,
+            2,
+          ),
+        ],
+        { type: 'application/json' },
+      ),
+      'scmm-extraction-parameters.json',
+    )
+  }
+  async function importParameters(file: File) {
+    const project = store.project?.path
+    const workspace = store.current?.workspace_id
+    try {
+      if (file.size > 200_000) throw new Error('提取参数文件须小于 200 KB。')
+      const source = JSON.parse(await file.text())
+      if (project !== store.project?.path || workspace !== store.current?.workspace_id) return
+      if (
+        source?.schema_version !== 1 ||
+        source.format !== 'scmm-extraction-parameters' ||
+        !source.parameters ||
+        typeof source.parameters !== 'object' ||
+        Array.isArray(source.parameters) ||
+        !['shared', 'independent', 'list'].includes(source.strategy) ||
+        typeof source.merge_ppm !== 'number' ||
+        !Number.isFinite(source.merge_ppm) ||
+        source.merge_ppm < 0 ||
+        typeof source.auto_ranges !== 'boolean' ||
+        Object.keys(source.parameters).some(
+          (key) => key !== 'method_plugins' && !(key in effectiveParameters.value),
+        )
+      )
+        throw new Error('此文件不符合当前 scMM 提取参数格式。')
+      if (source.strategy === 'list' && !store.project?.manifest.feature_list_id)
+        throw new Error('当前项目未配置 m/z 清单，无法使用清单特征策略。')
+      const next = { ...effectiveParameters.value, ...source.parameters }
+      parameters.value = {
+        ...next,
+        reference_mz: Array.isArray(next.reference_mz)
+          ? next.reference_mz.join(', ')
+          : next.reference_mz,
+      }
+      strategy.value = source.strategy
+      mergePpm.value = source.merge_ppm
+      autoRanges.value = source.auto_ranges
+      edited()
+      store.notice = '参数已加载为草稿。核对当前样本、参考离子和特征来源后应用。'
+    } catch (reason) {
+      store.error = reason instanceof Error ? reason.message : '无法读取提取参数。'
+    }
   }
   function assignParams(value: Record<string, unknown>) {
     effectiveParameters.value = { ...value }
@@ -315,6 +385,8 @@ export function useRawParameters(sample: Ref<string>) {
     clearParameters,
     edited,
     savePresets,
+    exportParameters,
+    importParameters,
     connect,
   }
 }

@@ -24,14 +24,20 @@ def cell_window_records(result):
     ]
 
 
-def cell_detection_figure(result):
+def cell_detection_figure(result, *, show_tic=False):
     """Render full cell windows with linear shape construction and unchanged traces."""
     frame = result.traces
     has_net = "net_0" in frame
     figure = go.Figure()
     net = go.Figure()
     peaks = frame.loc[frame.cell_apex]
-    if "aligned_intensity" in frame:
+    if show_tic:
+        if "ms1_tic" not in frame:
+            raise ValueError("此提取结果未保存 MS1 TIC。")
+        display = _peak_preserving_downsample(frame, 30_000, "ms1_tic")
+        figure.add_scattergl(x=display.rt_seconds, y=display.ms1_tic, name="MS1 TIC", mode="lines")
+        figure.add_scatter(x=peaks.rt_seconds, y=peaks.ms1_tic, name="Cell apices", mode="markers")
+    elif "aligned_intensity" in frame:
         display = _peak_preserving_downsample(frame, 30_000, "aligned_intensity")
         figure.add_scattergl(
             x=display.rt_seconds,
@@ -42,7 +48,7 @@ def cell_detection_figure(result):
         figure.add_scatter(
             x=peaks.rt_seconds, y=peaks.aligned_intensity, name="Cell apices", mode="markers"
         )
-    for i, mass in enumerate(result.reference_mz):
+    for i, mass in enumerate(() if show_tic else result.reference_mz):
         display = _peak_preserving_downsample(frame, 30_000, f"reference_{i}")
         figure.add_scattergl(
             x=display.rt_seconds,
@@ -73,7 +79,9 @@ def cell_detection_figure(result):
             )
     times = frame.rt_seconds.to_numpy()
     figure.update_layout(
-        title="Cell windows and apices"
+        title="Stored MS1 TIC and cell windows"
+        if show_tic
+        else "Cell windows and apices"
         if "aligned_intensity" in frame
         else "Cell windows and reference apices",
         xaxis_title="RT (s)",
@@ -102,7 +110,7 @@ def cell_detection_figure(result):
             for start, stop in result.window_ranges
         ],
     )
-    if has_net:
+    if has_net and not show_tic:
         net.update_layout(
             xaxis_title="RT (s)",
             yaxis_title="Net intensity",

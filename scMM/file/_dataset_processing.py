@@ -13,7 +13,7 @@ from scipy.ndimage import median_filter
 from sklearn.ensemble import IsolationForest
 from sklearn.impute import KNNImputer, SimpleImputer
 
-from ..util._cell_snr import find_cell_peaks_snr
+from ..util._cell_snr import find_cell_peaks_snr, reference_peak_widths
 from ..util.intensity import dataset_intensity_state, merged_intensity_state, transformed_state
 from ..util.normalize import normalize
 from ._dataset_candidates import commit_candidate, prepare_candidate
@@ -123,19 +123,40 @@ class DatasetProcessingMixin:
             frame_metadata.iloc[frames, :],
             index=frame_metadata.index[frames],
         )
-        if "rt" in frame_metadata and result["window_ranges"]:
+        widths = None
+        if result["window_ranges"]:
             windows = np.asarray(result["window_ranges"], dtype=int)
+            observations["cell_scan_count"] = windows[:, 1] - windows[:, 0] + 1
+        if "rt" in frame_metadata and result["window_ranges"]:
             scans = frame_metadata.index.to_numpy()
-            times = frame_metadata["rt"].to_numpy()
+            times = frame_metadata["rt"].to_numpy(dtype=float)
             observations["cell_apex_scan"] = scans[frames]
             observations["cell_start_scan"] = scans[windows[:, 0]]
             observations["cell_stop_scan"] = scans[windows[:, 1]]
             observations["cell_start_rt"] = times[windows[:, 0]]
             observations["cell_stop_rt"] = times[windows[:, 1]]
-            observations["cell_scan_count"] = windows[:, 1] - windows[:, 0] + 1
+            duration = np.full(len(windows), np.nan)
+            if len(times) > 1 and np.isfinite(times).all() and np.all(np.diff(times) >= 0):
+                edges = np.r_[times[0], times[:-1] + np.diff(times) / 2, times[-1]]
+                spans = edges[windows[:, 1] + 1] - edges[windows[:, 0]]
+                duration = np.where(spans > 0, spans, np.nan)
+                widths = reference_peak_widths(
+                    times,
+                    windows,
+                    result["reference_signal"],
+                    result["reference_baseline"],
+                    result["reference_masks"],
+                )
+                if widths.shape[1]:
+                    observations["cell_peak_fwhm_s"] = np.ma.median(
+                        np.ma.masked_invalid(widths), axis=1
+                    ).filled(np.nan)
+            observations["cell_window_duration_s"] = duration
         for i, mz in enumerate(result["reference_mz_matched"]):
             observations[f"reference_intensity_{mz:.8g}"] = result["reference_signal"][frames, i]
             observations[f"reference_ratio_{mz:.8g}"] = result["reference_ratio"][frames, i]
+            if widths is not None:
+                observations[f"reference_peak_fwhm_s_{mz:.8g}"] = widths[:, i]
         if result["feature_snr"] is not None:
             snr = pd.DataFrame(result["feature_snr"], index=data.index, columns=data.columns)
         metadata["processing"] = {

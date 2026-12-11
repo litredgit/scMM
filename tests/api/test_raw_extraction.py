@@ -188,6 +188,34 @@ def test_raw_plots_full_csv_identity_and_cross_workspace(workflow):
     assert get(workflow, "/results/download?kind=raw&key=tic").status_code == 400
 
 
+@pytest.mark.parametrize(
+    ("method", "resolution"),
+    [("assigned_centroid", 5000.0), ("profile_window", None)],
+)
+def test_raw_eic_records_effective_method_and_resolution(workflow, method, resolution):
+    sample = raw_samples(workflow)[0]
+    _, headers, _, _, _, _, reference, _, post = workflow
+    parameters = {**reference.manifest["parameters"], "eic_method": method}
+    post("/parameters", {"parameters": parameters}, "PUT").raise_for_status()
+    post("/raw/open", {"sample_id": sample["id"]}).raise_for_status()
+    response = workflow[0].post(
+        "/api/v1/workspace/raw/plot",
+        headers=headers,
+        json={
+            "kind": "eic",
+            "sample_id": sample["id"],
+            "references": [150.0],
+            "eic_method": "configured",
+            "resolution": 7777.0,
+        },
+    )
+    response.raise_for_status()
+    figure = response.json()["figure"]
+    assert figure["layout"]["meta"]["parameters"]["eic_method"] == method
+    assert figure["layout"]["meta"]["parameters"]["resolution"] == resolution
+    assert figure["layout"]["meta"]["export_tables"]["source"]
+
+
 def test_preview_actual_spawn_and_stale_revision(workflow):
     samples = raw_samples(workflow)
     assert workflow[-1]("/raw/open", {"sample_id": samples[0]["id"]}).status_code == 200

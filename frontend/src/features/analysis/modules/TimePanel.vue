@@ -563,10 +563,40 @@ const trendFeatures = computed({
           <option v-for="key in info?.embeddings" :key="key">{{ key }}</option>
         </select></label
       >
+      <label v-if="selected?.kind === 'palantir' && result?.tables.cells">
+        Palantir 着色<select v-model="form.plot_branch" :disabled="store.busy">
+          <option value="">伪时间</option>
+          <option
+            v-for="key in result.tables.cells.columns.filter((field) =>
+              field.startsWith('branch_'),
+            )"
+            :key="key"
+          >
+            {{ key }}
+          </option>
+        </select>
+      </label>
+      <label v-if="selected?.kind === 'trend_clusters'" class="inline-check">
+        <input
+          v-model="form.cluster_heatmaps"
+          type="checkbox"
+          :disabled="store.busy"
+        />各簇并排显示成员趋势热图
+      </label>
       <details v-if="selected?.kind === 'trends'">
-        <summary>趋势热图显示设置</summary>
+        <summary>趋势显示设置</summary>
         <fieldset :disabled="store.busy">
           <legend>趋势热图显示</legend>
+          <label
+            >单特征稳定 ID<input v-model="form.trend_feature" placeholder="留空显示热图"
+          /></label>
+          <label v-if="form.trend_feature"
+            >单特征图<select v-model="form.trend_style">
+              <option value="scatter">散点及趋势线</option>
+              <option value="hexbin">六边形密度及趋势线</option>
+              <option value="contour">密度等高线及趋势线</option>
+            </select></label
+          >
           <label
             ><FieldLabel
               name="趋势显示特征数"

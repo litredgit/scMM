@@ -24,6 +24,7 @@ const stages = [
   { key: 'normalize', name: '归一化' },
   { key: 'standardize', name: '标准化' },
   { key: 'transform', name: '数值变换' },
+  { key: 'batch_correction', name: '批次校正' },
   { key: 'subset', name: '按稳定 ID 取子集' },
   { key: 'gate', name: '细胞圈门' },
   { key: 'qc', name: 'QC 检查' },
@@ -49,6 +50,48 @@ const normalizationMethods = ['total', 'max', 'pqn', 'quantile']
 const standardizationMethods = ['zscore', 'minmax']
 const normalizeMethod = ref('total')
 const standardizeMethod = ref('zscore')
+const correction = ref({
+  method: 'linear',
+  batch_key: '',
+  layer: '',
+  covariates: [] as string[],
+  reference: '',
+  scale: false,
+})
+const correctionReady = computed(
+  () =>
+    operation.value !== 'batch_correction' ||
+    ((info.value?.observations[correction.value.batch_key]?.filter(Boolean).length ?? 0) >= 2 &&
+      (correction.value.method === 'location_scale' || correction.value.covariates.length <= 20)),
+)
+watch(
+  () => correction.value.batch_key,
+  () => {
+    correction.value.reference = ''
+    correction.value.covariates = correction.value.covariates.filter(
+      (key) => key !== correction.value.batch_key,
+    )
+  },
+)
+watch(
+  () => [info.value?.token[0], info.value?.token[1]],
+  () => {
+    const layers = info.value?.layers ?? []
+    const obs = info.value?.observations ?? {}
+    if (correction.value.layer && !layers.includes(correction.value.layer))
+      correction.value.layer = ''
+    if (correction.value.batch_key && !(correction.value.batch_key in obs))
+      correction.value.batch_key = ''
+    if (
+      correction.value.reference &&
+      !(obs[correction.value.batch_key] ?? []).includes(correction.value.reference)
+    )
+      correction.value.reference = ''
+    correction.value.covariates = correction.value.covariates.filter(
+      (key) => key in obs && key !== correction.value.batch_key,
+    )
+  },
+)
 const matrixTransform = computed(() =>
   ['normalize', 'standardize', 'transform'].includes(operation.value),
 )
@@ -127,6 +170,7 @@ const signature = computed(() =>
     advanced.value,
     subsetCells.value,
     subsetFeatures.value,
+    correction.value,
   ]),
 )
 watch(signature, () => (impact.value = undefined))
@@ -169,6 +213,17 @@ watch(
   { immediate: true },
 )
 function options() {
+  if (operation.value === 'batch_correction') {
+    const { method, batch_key, layer, covariates, reference, scale } = correction.value
+    return {
+      method,
+      batch_key,
+      layer: layer || null,
+      covariates: method === 'location_scale' ? [] : covariates,
+      reference: method === 'location_scale' ? reference || null : null,
+      scale: method === 'location_scale' && scale,
+    }
+  }
   if (operation.value === 'subset')
     return { cell_ids: ids(subsetCells.value), feature_ids: ids(subsetFeatures.value) }
   return operation.value === 'filter'
@@ -268,6 +323,7 @@ useViewState('preprocess', {
   advanced,
   subsetCells,
   subsetFeatures,
+  correction,
 })
 </script>
 <template>
@@ -303,6 +359,62 @@ useViewState('preprocess', {
         <h2>{{ stage.name }}</h2>
         <p v-if="operation === 'impute'" class="muted">默认跳过插补，可根据数据和分析需求选用。</p>
         <div class="field-grid">
+          <template v-if="operation === 'batch_correction'">
+            <label
+              >校正方法<select v-model="correction.method" :disabled="store.busy">
+                <option value="linear">线性模型</option>
+                <option value="location_scale">位置与尺度</option>
+                <option value="combat">ComBat</option>
+              </select></label
+            >
+            <label
+              >批次列<select v-model="correction.batch_key" :disabled="store.busy">
+                <option value="">选择批次列</option>
+                <option v-for="(_, key) in info?.observations" :key="key">{{ key }}</option>
+              </select></label
+            >
+            <label
+              >输入强度层<select v-model="correction.layer" :disabled="store.busy">
+                <option value="">当前矩阵</option>
+                <option v-for="key in info?.layers ?? []" :key="key">{{ key }}</option>
+              </select></label
+            >
+            <template v-if="correction.method === 'location_scale'">
+              <label
+                >参考批次<select v-model="correction.reference" :disabled="store.busy">
+                  <option value="">全体观测</option>
+                  <option
+                    v-for="key in (info?.observations[correction.batch_key] ?? []).filter(Boolean)"
+                    :key="key"
+                  >
+                    {{ key }}
+                  </option>
+                </select></label
+              >
+              <label class="inline-check">
+                <input
+                  v-model="correction.scale"
+                  type="checkbox"
+                  :disabled="store.busy"
+                />同时调整尺度
+              </label>
+            </template>
+            <label v-else
+              >需要保留的协变量<select
+                v-model="correction.covariates"
+                multiple
+                :disabled="store.busy"
+              >
+                <option
+                  v-for="(_, key) in info?.observations"
+                  :key="key"
+                  :disabled="key === correction.batch_key"
+                >
+                  {{ key }}
+                </option>
+              </select></label
+            >
+          </template>
           <template v-if="operation === 'filter'"
             ><label
               ><FieldLabel name="min_total" /><ScientificInput
@@ -522,8 +634,9 @@ useViewState('preprocess', {
           </p>
         </details>
         <div class="actions">
-          <button class="preview" :disabled="store.busy" @click="run(true)">检查影响</button
-          ><button class="primary" :disabled="store.busy" @click="run(false)">
+          <button class="preview" :disabled="store.busy || !correctionReady" @click="run(true)">
+            检查影响</button
+          ><button class="primary" :disabled="store.busy || !correctionReady" @click="run(false)">
             应用到当前数据
           </button>
         </div>

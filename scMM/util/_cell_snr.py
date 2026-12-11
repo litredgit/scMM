@@ -1,11 +1,43 @@
 """Baseline-corrected cell extraction with per-feature noise estimates."""
 
+import os
+from concurrent.futures import ThreadPoolExecutor
+
 import numpy as np
 import pandas as pd
 from scipy.ndimage import label, median_filter, uniform_filter1d
 from tqdm.auto import tqdm
 
 from .peak import _filter
+
+
+def reference_peak_widths(times, windows, signals, baselines, reference_masks):
+    """Interpolate half-height crossings around each contributing reference peak."""
+    widths = np.full((len(windows), signals.shape[1]), np.nan)
+    if not len(windows) or not signals.shape[1]:
+        return widths
+    residual = np.asarray(signals, dtype=np.float64) - baselines
+    for cell, (start, stop) in enumerate(windows):
+        left_edge = windows[cell - 1, 1] + 1 if cell else 0
+        right_edge = windows[cell + 1, 0] if cell + 1 < len(windows) else len(times)
+        for ref in np.flatnonzero(reference_masks[start : stop + 1].any(axis=0)):
+            trace = residual[:, ref]
+            apex = start + np.argmax(trace[start : stop + 1])
+            half = trace[apex] / 2
+            if half <= 0:
+                continue
+            left = np.flatnonzero(trace[left_edge:apex] <= half)
+            right = np.flatnonzero(trace[apex + 1 : right_edge] <= half)
+            if not left.size or not right.size:
+                continue
+            low, high = left_edge + left[-1], apex + 1 + right[0]
+            first = np.interp(half, trace[low : low + 2], times[low : low + 2])
+            last = np.interp(
+                half, trace[high - 1 : high + 1][::-1], times[high - 1 : high + 1][::-1]
+            )
+            if last > first:
+                widths[cell, ref] = last - first
+    return widths
 
 
 def find_cell_peaks_snr(
@@ -43,7 +75,6 @@ def find_cell_peaks_snr(
     in a cell only when its baseline-corrected apex divided by that noise standard
     deviation exceeds feature_snr_threshold.
     """
-    del n_jobs
     if (
         isinstance(cell_min_signal, bool)
         or not isinstance(cell_min_signal, (int, float, np.integer, np.floating))
@@ -65,6 +96,8 @@ def find_cell_peaks_snr(
         raise ValueError("reference_mode must be 'union' or 'intersection'")
     if feature_block_size < 1 or baseline_window < 1 or noise_window < 2:
         raise ValueError("window and block sizes must be positive")
+    if isinstance(n_jobs, bool) or not isinstance(n_jobs, int) or n_jobs == 0 or n_jobs < -1:
+        raise ValueError("n_jobs must be -1 or a positive integer")
     if not 0 <= max_zero_fraction <= 1:
         raise ValueError("max_zero_fraction must be between 0 and 1")
 
@@ -157,6 +190,7 @@ def find_cell_peaks_snr(
         reference_signal = np.empty((len(X), 0))
         reference_ratio = np.empty((len(X), 0))
         reference_matches = []
+        reference_masks = np.empty((len(X), 0), dtype=bool)
 
     detection = {
         "cell_mask": cell_mask,
@@ -167,6 +201,7 @@ def find_cell_peaks_snr(
         "reference_indices": reference_indices,
         "reference_mz_matched": matched_reference_mz,
         "reference_matches": reference_matches,
+        "reference_masks": reference_masks,
         "peak_frames": peak_frames,
         "window_ranges": window_ranges,
     }
@@ -197,7 +232,8 @@ def find_cell_peaks_snr(
     )
     if progress_callback is not None:
         progress_callback(0.0, "Extracting SNR cell features")
-    for col_start in progress:
+
+    def quantify_block(col_start):
         col_stop = min(col_start + feature_block_size, n_features)
         X_block = X[:, col_start:col_stop]
         baseline = _filter(
@@ -268,8 +304,33 @@ def find_cell_peaks_snr(
                 detected, corrected_apex, 0.0
             ).astype(output_dtype, copy=False)
             feature_snr[cell_i, col_start:col_stop] = snr.astype(output_dtype, copy=False)
+        return col_stop
+
+    def report(col_stop):
         if progress_callback is not None:
             progress_callback(col_stop / n_features, "Extracting SNR cell features")
+
+    allocated = os.process_cpu_count() if hasattr(os, "process_cpu_count") else os.cpu_count()
+    requested_workers = (allocated or 1) if n_jobs == -1 else n_jobs
+    # The working arrays are roughly ten float64 matrices per block.
+    bytes_per_block = 80 * len(X) * min(n_features, feature_block_size)
+    memory_slots = max(1, 512 * 1024**2 // max(1, bytes_per_block))
+    workers = min(requested_workers, allocated or 1, len(progress), memory_slots)
+    if workers <= 1:
+        for start in progress:
+            report(quantify_block(start))
+    else:
+        from itertools import islice
+
+        starts = iter(range(0, n_features, feature_block_size))
+        try:
+            with ThreadPoolExecutor(max_workers=workers) as pool:
+                while batch := list(islice(starts, workers)):
+                    for stop in pool.map(quantify_block, batch):
+                        progress.update()
+                        report(stop)
+        finally:
+            progress.close()
 
     if n_cells:
         zero_fraction_values = np.mean(cell_matrix == 0, axis=0)

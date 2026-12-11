@@ -416,6 +416,16 @@ wheels = [
 ]
 
 [[package]]
+name = "dynamictreecut"
+version = "0.1.1"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "numpy" },
+    { name = "scipy" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/e2/f9/07241f0d25fe0e00a2e545142241a9cf81482b4054789e0cd590b0016623/dynamicTreeCut-0.1.1.tar.gz", hash = "sha256:8ad78e78867a17c9c5fb448e8481adf99db403d0a879a36d7d288fd4953e602b", size = 13238, upload-time = "2021-09-17T12:01:37.126Z" }
+
+[[package]]
 name = "fastapi"
 version = "0.135.4"
 source = { registry = "https://pypi.org/simple" }
@@ -1473,10 +1483,14 @@ web = [
     { name = "psutil" },
     { name = "pydantic" },
     { name = "reportlab" },
+    { name = "scanpy" },
     { name = "starlette" },
     { name = "svglib" },
     { name = "umap-learn" },
     { name = "uvicorn" },
+]
+wgcna = [
+    { name = "dynamictreecut" },
 ]
 
 [package.dev-dependencies]
@@ -1494,6 +1508,7 @@ requires-dist = [
     { name = "argon2-cffi", marker = "extra == 'web'", specifier = ">=25.1,<26" },
     { name = "cryptography", marker = "extra == 'web'", specifier = ">=44,<47" },
     { name = "defusedxml", marker = "extra == 'web'", specifier = ">=0.7,<1" },
+    { name = "dynamictreecut", marker = "extra == 'wgcna'", specifier = "==0.1.1" },
     { name = "fastapi", marker = "extra == 'web'", specifier = ">=0.115,<0.136" },
     { name = "httpx", marker = "extra == 'web'", specifier = ">=0.27,<1" },
     { name = "imbalanced-learn", marker = "extra == 'supervised'", specifier = ">=0.14,<0.15" },
@@ -1513,6 +1528,7 @@ requires-dist = [
     { name = "pyopenms", specifier = ">=3.1,<3.4" },
     { name = "python-igraph", marker = "extra == 'cluster'", specifier = ">=0.11" },
     { name = "reportlab", marker = "extra == 'web'", specifier = ">=4,<6" },
+    { name = "scanpy", marker = "extra == 'web'", specifier = ">=1.10" },
     { name = "scikit-learn", specifier = ">=1.7,<1.8" },
     { name = "scipy", specifier = ">=1.11,<1.15" },
     { name = "seaborn", marker = "extra == 'plot'", specifier = ">=0.13" },
@@ -1525,7 +1541,7 @@ requires-dist = [
     { name = "umap-learn", marker = "extra == 'web'", specifier = ">=0.5" },
     { name = "uvicorn", marker = "extra == 'web'", specifier = ">=0.30,<1" },
 ]
-provides-extras = ["supervised", "plot", "cluster", "web"]
+provides-extras = ["supervised", "plot", "cluster", "web", "wgcna"]
 
 [package.metadata.requires-dev]
 dev = [

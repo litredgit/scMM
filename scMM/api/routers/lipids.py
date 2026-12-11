@@ -179,3 +179,61 @@ def export(body: s.LipidExport, manager: Service, identity: Identity):
         media_type=media,
         headers={"Content-Disposition": f'attachment; filename="lipid-{body.kind}.{extension}"'},
     )
+
+
+@router.post("/prm")
+def prm(body: s.PrmExport, manager: Service, identity: Identity):
+    import pandas as pd
+
+    from scMM.application.annotation_sources import feature_source
+    from scMM.application.web_lipids import selected_version
+    from scMM.file.prm import PRMSettings, export_prm
+    from scMM.util.lipid_annotation import filtered_candidates
+
+    with manager.access(identity) as workspace:
+        workspace.check(body.revision)
+        project = workspace.require_project()
+        data, _ = feature_source(project, body.source)
+        _, version = selected_version(project, data, body.version, body.source)
+        names = {}
+        for row in filtered_candidates(version, {"candidates": "top"}):
+            if row.get("name"):
+                names.setdefault(row["feature_id"], set()).add(row["name"])
+        names = {fid: " / ".join(sorted(labels)) for fid, labels in names.items()}
+        for row in version["candidates"]:
+            if row["feature_id"] not in version["selected"] and row.get("name"):
+                names.setdefault(row["feature_id"], row["name"])
+        for fid, label in version.get("annotation_names", {}).items():
+            if label:
+                names[fid] = label
+        from scMM.util.lipid_annotation import feature_axis
+
+        keys = [row.feature_id for row in body.targets]
+        if len(set(keys)) != len(keys) or not set(keys) <= set(data.var_names):
+            raise ValueError("请选择当前注释版本中不同且有实测 m/z 的特征。")
+        try:
+            _, mz = feature_axis(data)
+            feature_mz = pd.Series(mz, index=data.var_names)
+        except ValueError as exc:
+            raise ValueError("请选择当前注释版本中不同且有实测 m/z 的特征。") from exc
+        targets = pd.DataFrame(
+            [
+                {
+                    **row.model_dump(),
+                    "mz": float(feature_mz.at[row.feature_id]),
+                    "name": names.get(row.feature_id, ""),
+                }
+                for row in body.targets
+            ]
+        )
+        targets[["mz", "start", "stop"]] = targets[["mz", "start", "stop"]].apply(
+            pd.to_numeric, errors="coerce"
+        )
+        settings = body.settings.model_dump()
+        settings["hcd"] = tuple(settings["hcd"])
+        payload = export_prm(PRMSettings(**settings), targets)
+    return Response(
+        payload,
+        media_type="application/zip",
+        headers={"Content-Disposition": 'attachment; filename="scmm-prm.zip"'},
+    )

@@ -171,7 +171,10 @@ class Project:
 def operational_parameters(values):
     """Keep stored provenance separate from the supported computation fields."""
     keys = {item.name for item in fields(ProcessingParameters)}
-    return {key: value for key, value in values.items() if key in keys}
+    resolved = {key: value for key, value in values.items() if key in keys}
+    if resolved and "eic_method" not in resolved:
+        resolved["eic_method"] = ProcessingParameters.eic_method
+    return resolved
 
 
 def validate_stored_parameters(values):

@@ -1,5 +1,7 @@
 """Owned preview/apply, source changes, candidate failure and project reset recovery."""
 
+import json
+
 import numpy as np
 import pandas as pd
 from anndata import AnnData
@@ -80,6 +82,51 @@ def test_merge_preview_apply_complete_baseline_save_and_reset(workflow):
     assert current()["project"]["dataset"]["cells"] == 3
     assert current()["project"]["dataset"]["features"] == 3
     assert len(current()["project"]["manifest"]["samples"]) == 2
+
+
+def test_merge_eic_provenance_follows_included_samples_and_survives_reopen(workflow):
+    options, left, right = sources(workflow)
+    _, headers, manager, _, output, _, _, current, post = workflow
+    left.uns["project_batch"] = {
+        "included_samples": ["used"],
+        "request_json": json.dumps(
+            {
+                "samples": [
+                    {"id": "used", "parameters": {"eic_method": "profile_window"}},
+                    {"id": "excluded", "parameters": {"eic_method": "assigned_centroid"}},
+                ]
+            }
+        ),
+    }
+    right.uns["scmm"] = {"file_meta_json": json.dumps({"eic_method": "profile_window"})}
+    left.write_h5ad(output / "left.h5ad")
+    right.write_h5ad(output / "right.h5ad")
+    post("/dataset/import", {"root": "Output", "path": "left.h5ad"}).raise_for_status()
+    preview = post("/dataset/merge/preview", options)
+    preview.raise_for_status()
+    post("/dataset/merge/apply", {"token": preview.json()["value"]["token"]}).raise_for_status()
+    project_path = current()["project"]["path"]
+    post("/project/save").raise_for_status()
+    post("/project/close").raise_for_status()
+    post("/project/open", {"path": project_path}).raise_for_status()
+
+    right.uns["scmm"]["file_meta_json"] = json.dumps({"eic_method": "assigned_centroid"})
+    right.write_h5ad(output / "right.h5ad")
+    options["mapping"] = [
+        {"input_id": "m0", "source_sample": "left", "name": "left"},
+        {"input_id": "m0", "source_sample": "right", "name": "right"},
+        {"input_id": "m1", "source_sample": "b", "name": "third"},
+    ]
+    refused = post("/dataset/merge/preview", options)
+    assert refused.status_code == 400 and "EIC" in refused.text
+    with manager.access(headers["X-SCMM-Workspace"]) as workspace:
+        state = workspace.project.workspace
+        for data in (state.data, state._original):
+            legacy = json.loads(data.uns["scmm_merge_json"])
+            assert legacy.pop("eic_methods") == ["profile_window"]
+            data.uns["scmm_merge_json"] = json.dumps(legacy)
+    refused = post("/dataset/merge/preview", options)
+    assert refused.status_code == 400 and "EIC" in refused.text
 
 
 def test_merge_changed_input_and_stale_revision_never_apply(workflow):

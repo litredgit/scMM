@@ -262,7 +262,7 @@ def cluster_tables(data, key, run):
     return {"features": features, "curves": curves, "distances": distances, "windows": windows}
 
 
-def cluster_figure(data, key, run):
+def cluster_figure(data, key, run, *, heatmaps=False):
     import plotly.graph_objects as go
     from plotly.subplots import make_subplots
 
@@ -276,9 +276,15 @@ def cluster_figure(data, key, run):
     times = np.asarray(parent["time_centers"])
     fig = make_subplots(
         rows=len(groups),
-        cols=1,
+        cols=2 if heatmaps else 1,
         subplot_titles=[
-            f"Cluster {label} · {int((labels == label).sum())} features" for label in groups
+            title
+            for label in groups
+            for title in (
+                (f"Cluster {label} · {int((labels == label).sum())} features", "Member trends")
+                if heatmaps
+                else (f"Cluster {label} · {int((labels == label).sum())} features",)
+            )
         ],
     )
     ids = run["parameters"]["feature_ids"]
@@ -313,6 +319,22 @@ def cluster_figure(data, key, run):
             title_text=f"Time ({run['parameters']['trend_parameters']['unit']})", row=row, col=1
         )
         fig.update_yaxes(title_text="Standardized trend", row=row, col=1)
+        if heatmaps:
+            fig.add_trace(
+                go.Heatmap(
+                    x=np.arange(matrix.shape[0]),
+                    y=[ids[column] for column in members],
+                    z=matrix[:, members].T,
+                    coloraxis="coloraxis",
+                    hoverongaps=False,
+                ),
+                row=row,
+                col=2,
+            )
+    if heatmaps:
+        fig.update_layout(
+            coloraxis=dict(colorscale="RdBu", cmid=0, colorbar=dict(title="Standardized trend"))
+        )
     fig.update_layout(
         title=f"Trend clusters · {key}",
         height=max(400, 250 * len(groups)),

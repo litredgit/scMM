@@ -97,6 +97,8 @@ def report_artifact(project, result_value, kind, key):
         }
         if report.get("figure") is not None:
             figures[name] = report["figure"]
+    from scMM.util.lipid_annotation import check_candidate_figure
+
     omitted = {}
     for name, source in project.views.get("figures", {}).items():
         figure = json.loads(source) if isinstance(source, str) else deepcopy(source)
@@ -104,8 +106,14 @@ def report_artifact(project, result_value, kind, key):
         rebind_figure_identity(
             figure, state, kind=name, identities=project_result_identities(project)
         )
+        candidate_stale = False
+        try:
+            check_candidate_figure(data, meta)
+        except ValueError:
+            candidate_stale = True
         if (
-            meta.get("time_result_valid") is False
+            candidate_stale
+            or meta.get("time_result_valid") is False
             or meta.get("result_identity_valid") is False
             or meta.get("dataset_token") != list(state.token)
         ):

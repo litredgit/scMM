@@ -10,6 +10,7 @@ import ProjectArtifacts from '../../components/ProjectArtifacts.vue'
 import ProcessingFields from './ProcessingFields.vue'
 import ExtractionSelection from './ExtractionSelection.vue'
 import SignalDiagnostics from './SignalDiagnostics.vue'
+import LockMassQc from './LockMassQc.vue'
 const {
   store,
   auth,
@@ -30,6 +31,7 @@ const {
   mzMax,
   refs,
   ppm,
+  eicMethod,
   fast,
   normalize,
   bins,
@@ -68,9 +70,17 @@ const {
   clearParameters,
   startPreview,
   savePresets,
+  exportParameters,
+  importParameters,
 } = useRawWorkbench()
 const route = useRoute()
 const signalOnly = ref(false)
+const configInput = ref<HTMLInputElement>()
+async function loadConfig() {
+  const file = configInput.value?.files?.[0]
+  if (file) await importParameters(file)
+  if (configInput.value) configInput.value.value = ''
+}
 watch(
   () => [route.path, route.query.sample, route.query.panel, samples.value.length],
   () => {
@@ -328,6 +338,26 @@ watch(
             预览细胞窗口
           </button>
         </div>
+        <details>
+          <summary>提取参数文件</summary>
+          <div class="actions">
+            <button
+              class="download"
+              :disabled="store.busy || !Object.keys(effectiveParameters).length"
+              @click="exportParameters"
+            >
+              下载参数草稿
+            </button>
+            <label
+              >加载参数草稿<input
+                ref="configInput"
+                type="file"
+                accept=".json,application/json"
+                :disabled="store.busy || !Object.keys(effectiveParameters).length"
+                @change="loadConfig"
+            /></label>
+          </div>
+        </details>
         <p v-if="jobNote" role="status">
           {{ jobNote }}；预览缓存写入服务器，不直接建立当前数据集。
         </p>
@@ -386,7 +416,17 @@ watch(
                 v-model.number="ppm"
                 type="number"
                 step="any"
-                :disabled="store.busy" /></label></template
+                :disabled="store.busy"
+            /></label>
+            <label
+              >EIC 提取方式<select v-model="eicMethod" :disabled="store.busy">
+                <option value="configured">沿用样本已应用参数</option>
+                <option value="assigned_centroid">按质心分配</option>
+                <option value="nearest_centroid">逐目标最近质心</option>
+                <option value="profile_window">窗口 Profile 强度之和</option>
+                <option value="profile_linear">Profile 线性插值</option>
+              </select></label
+            ></template
           ><template v-if="kind === 'sum'"
             ><label
               ><FieldLabel name="display mz_min" /><ScientificInput
@@ -529,6 +569,7 @@ watch(
       </div>
     </div>
     <SignalDiagnostics :sample="sample" :opened="opened" />
+    <LockMassQc v-if="opened === sample" :sample="sample" />
   </section>
   <div v-else class="card empty-state">
     <h1>请先打开项目</h1>

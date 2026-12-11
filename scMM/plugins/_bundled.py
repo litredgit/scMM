@@ -1,4 +1,4 @@
-"""Private registrations for the three optional analyses shipped with scMM."""
+"""Private registrations for optional analyses shipped with scMM."""
 
 from dataclasses import dataclass
 
@@ -12,7 +12,7 @@ class BundledAnalysis:
 
 
 BUNDLED = {
-    "network": BundledAnalysis("相关网络", ("network",), ("network_plot",), ("network",)),
+    "network": BundledAnalysis("相关网络", ("network",), ("network_plot", "wgcna"), ("network",)),
     "supervised": BundledAnalysis(
         "监督与 SHAP",
         ("train", "explain_shap", "save_latent"),
@@ -25,10 +25,13 @@ BUNDLED = {
             "shap_beeswarm",
             "shap_waterfall",
             "shap_dependence",
+            "model_effects",
+            "pls_permutation",
         ),
         ("supervised", "shap"),
     ),
     "time": BundledAnalysis("伪时间与趋势", (), ("time_plot",)),
+    "pertpy": BundledAnalysis("Pertpy 扰动分析", (), ("pertpy",)),
 }
 OPERATIONS = {operation: key for key, plugin in BUNDLED.items() for operation in plugin.operations}
 PLOTS = {plot: key for key, plugin in BUNDLED.items() for plot in plugin.plots}

@@ -8,6 +8,104 @@ async function module(page: Page, id: string, name: string) {
   else await page.getByRole('button', { name, exact: true }).click()
 }
 
+test('candidate CSV rechecks the active annotation before download', async ({ page }) => {
+  await importDataset(page, '候选导出定量来源检查', 'lipids.h5ad')
+  await navigate(page, '/annotation')
+  await page.getByRole('button', { name: '查找候选', exact: true }).click()
+  const run = page.waitForResponse((response) => response.url().endsWith('/lipids/run'))
+  await page.getByRole('button', { name: '运行注释与同位素标记', exact: true }).click()
+  expect((await run).ok()).toBe(true)
+  await navigate(page, '/analysis')
+  await module(page, 'exploration', '相关性与集合')
+  const panel = page.locator('.exploration')
+  await panel.getByLabel('分析方式').selectOption('set_comparison')
+  await panel.getByLabel('集合对象').selectOption('candidate')
+  await panel.getByLabel('分组列').selectOption('group')
+  for (const group of ['A', 'B'])
+    await panel.getByRole('checkbox', { name: group, exact: true }).check()
+  const plotted = page.waitForResponse(
+    (response) =>
+      response.url().endsWith('/analysis/plot') &&
+      response.request().postDataJSON().kind === 'set_comparison',
+  )
+  await panel.getByRole('button', { name: '计算并绘图' }).click()
+  const plot = await plotted
+  expect(plot.ok()).toBe(true)
+  const { workspace } = await plot.json()
+  const original = await plot.request().allHeaders()
+  const headers = Object.fromEntries(
+    Object.entries(original).filter(([key]) =>
+      ['x-scmm-workspace', 'x-scmm-csrf', 'x-scmm-client'].includes(key),
+    ),
+  )
+  await panel.getByRole('button', { name: '集合成员 CSV 导出' }).click()
+  const downloaded = await finishExport(page, 'CSV 导出', '下载 CSV')
+  expect(downloaded.suggestedFilename()).toBe('membership.csv')
+  await panel.getByRole('button', { name: '交集计数 CSV 导出' }).click()
+  const deactivated = await page.request.post('/api/v1/workspace/lipids/activate', {
+    headers,
+    data: { revision: workspace.revision, version: '' },
+  })
+  expect(deactivated.ok()).toBe(true)
+  const checked = page.waitForResponse((response) => response.url().endsWith('/figures/check'))
+  const dialog = page.getByRole('dialog', { name: 'CSV 导出', exact: true })
+  await dialog.getByRole('button', { name: '下载 CSV', exact: true }).click()
+  expect((await checked).status()).toBe(400)
+  await expect(dialog.getByRole('alert')).toContainText('注释版本已失效')
+})
+
+test('0.4.0 association density, marginals and complete plot data', async ({ page }) => {
+  await importDataset(page, '零点四关联图')
+  await navigate(page, '/analysis')
+  await module(page, 'exploration', '相关性与集合')
+  const panel = page.locator('.exploration')
+  await panel.getByLabel('分析方式').selectOption('association')
+  await panel.getByLabel('横轴变量', { exact: true }).selectOption('feature:f0')
+  await panel.getByLabel('纵轴变量', { exact: true }).selectOption('feature:f1')
+  await panel.getByText('点密度、边缘分布与分组', { exact: true }).click()
+  await panel.getByLabel('关联图形', { exact: true }).selectOption('contour')
+  await panel.getByLabel('横轴边缘').selectOption('histogram')
+  await panel.getByLabel('纵轴边缘').selectOption('kde')
+  const calculation = page.waitForResponse(
+    (response) =>
+      response.url().endsWith('/analysis/plot') &&
+      response.request().postDataJSON().kind === 'association',
+  )
+  await panel.getByRole('button', { name: '计算并绘图' }).click()
+  const response = await calculation
+  expect(response.ok()).toBeTruthy()
+  const { value } = await response.json()
+  expect(value.data.map((trace: { type: string }) => trace.type)).toEqual(
+    expect.arrayContaining(['contour', 'histogram']),
+  )
+  expect(value.layout.meta.export_tables.analysis_units).toContain('x,y')
+  await expect(panel.locator('.js-plotly-plot')).toBeVisible()
+  await panel.getByRole('button', { name: '作图数据导出' }).click()
+  expect((await finishExport(page, 'CSV 导出', '下载归档')).suggestedFilename()).toMatch(/\.zip$/)
+})
+
+test('0.4.0 PCA loadings reuse the saved embedding', async ({ page }) => {
+  await importDataset(page, '零点四载荷图')
+  await navigate(page, '/analysis')
+  await page.getByRole('button', { name: '运行降维', exact: true }).click()
+  const panel = page
+    .locator('details')
+    .filter({ has: page.getByText('PCA 特征载荷', { exact: true }) })
+  await page.getByText('PCA 特征载荷', { exact: true }).click()
+  await panel.getByLabel('纵轴分量').selectOption({ label: '一维条形图' })
+  await panel.getByRole('button', { name: '生成诊断图' }).click()
+  await expect(panel.locator('.js-plotly-plot')).toBeVisible()
+  await expect(panel.getByRole('button', { name: '读取已保存诊断图' })).toBeEnabled()
+  const savedRead = page.waitForResponse(
+    (response) =>
+      response.url().includes('/analysis/figures/pca_loadings') &&
+      response.request().method() === 'GET',
+  )
+  await panel.getByRole('button', { name: '读取已保存诊断图' }).click()
+  expect((await savedRead).ok()).toBeTruthy()
+  await expect(panel.locator('.js-plotly-plot')).toBeVisible()
+})
+
 test('target correlations, candidate evidence and manual annotation', async ({ page }) => {
   test.setTimeout(120000)
   const errors: string[] = []

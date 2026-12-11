@@ -15,7 +15,7 @@ from .colors import PALETTES, color_title, color_values
 from .presentation import PLOT_COLORS, feature_label, mass_label, probability_number, style_figure
 
 
-def volcano_figure(table, *, fdr=0.05, fold_change=1.0, labels=10, order="fdr"):
+def volcano_figure(table, *, fdr=0.05, fold_change=1.0, labels=10, order="fdr", manual_labels=()):
     effect_ok = np.isfinite(pd.to_numeric(table.log2_fold_change, errors="coerce"))
     fdr_ok = np.isfinite(pd.to_numeric(table.fdr, errors="coerce"))
     included = effect_ok & fdr_ok
@@ -31,7 +31,9 @@ def volcano_figure(table, *, fdr=0.05, fold_change=1.0, labels=10, order="fdr"):
     frame["display_mz"] = [
         feature_label(row.feature_id, row.get("mz")) for _, row in frame.iterrows()
     ]
-    frame["label"] = frame["display_mz"].where(frame.index.isin(selected.index), "")
+    frame["label"] = frame["display_mz"].where(
+        frame.index.isin(selected.index) | frame.feature_id.isin(manual_labels), ""
+    )
     frame["display_p_value"] = frame.p_value.map(probability_number)
     frame["display_fdr"] = frame.fdr.map(probability_number)
     figure = px.scatter(

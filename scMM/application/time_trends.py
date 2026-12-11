@@ -171,6 +171,66 @@ def trend_tables(data, key, run):
     return {"windows": windows, "statistics": statistics, "trends": table, "cells": cells}
 
 
+def feature_trend_figure(data, key, run, feature, style):
+    import plotly.graph_objects as go
+
+    from scMM.analysis.exploration import vector
+    from scMM.plot.density import density_traces
+
+    parameters = run["parameters"]
+    ids = list(parameters["feature_ids"])
+    if feature not in ids:
+        raise ValueError("请选择此趋势结果中的特征。")
+    if data.n_obs > 100_000:
+        raise ValueError("单特征趋势图最多 10 万个观测；完整窗口数值仍可下载。")
+    index = ids.index(feature)
+    time = data.obs[parameters["time_key"]].to_numpy(dtype=float)
+    intensity, _ = vector(data, f"feature:{feature}", parameters["layer"])
+    points = pd.DataFrame({"observation_id": data.obs_names, "time": time, "intensity": intensity})
+    keep = np.isfinite(time) & np.isfinite(intensity)
+    points["included"] = keep
+    if not keep.any():
+        raise ValueError("所选特征没有有限窗口值。")
+    x, y = time[keep], intensity[keep]
+    figure = go.Figure()
+    if style == "scatter":
+        figure.add_scattergl(
+            x=x,
+            y=y,
+            mode="markers",
+            name="Observations",
+            customdata=data.obs_names[keep],
+            hovertemplate="%{customdata}<br>%{x}: %{y}<extra></extra>",
+        )
+    elif np.ptp(x) > 0 and np.ptp(y) > 0:
+        figure.add_traces(density_traces(x, y, style=style, bins=35))
+    else:
+        raise ValueError("密度图需要两个有变化的变量。")
+    stored = data.uns[key]
+    centers = np.asarray(stored["time_centers"])
+    pooled = np.asarray(stored["pooled"])[:, index].copy()
+    pooled[np.asarray(stored["finite_counts"])[:, index] == 0] = np.nan
+    if len(centers):
+        finite_times = time[np.isfinite(time)]
+        figure.add_scatter(
+            x=np.r_[finite_times.min(), centers, finite_times.max()],
+            y=np.r_[pooled[0], pooled, pooled[-1]],
+            mode="lines+markers",
+            name="Stored window trend",
+            connectgaps=False,
+        )
+    figure.update_layout(
+        title=f"Feature trend · {feature}",
+        xaxis_title=f"Time ({parameters['unit']})",
+        yaxis_title="Intensity",
+    )
+    return (
+        figure,
+        ["趋势线沿用已保存的窗口统计，端点延伸到观测范围。无有效观测的窗口留空。"],
+        points,
+    )
+
+
 def trend_figure(data, key, run, plot_top_n, display_standardize):
     import plotly.graph_objects as go
 

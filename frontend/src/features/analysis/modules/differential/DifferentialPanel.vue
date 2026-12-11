@@ -7,6 +7,7 @@ import { useAnalysisContext } from '../../composables/useAnalysisContext'
 import PlotView from '../../../../components/PlotView.vue'
 import ResultTable from '../../components/ResultTable.vue'
 import PlotScope from '../../components/PlotScope.vue'
+import GroupComparison from './GroupComparison.vue'
 const {
   diff,
   selectedFeatures,
@@ -212,6 +213,9 @@ const violinStale = computed(() => {
           <button class="primary" :disabled="store.busy" @click="draw('volcano')">
             更新火山图
           </button>
+          <label class="inline-check">
+            <input v-model="volcano.label_selected" type="checkbox" />标注已选特征
+          </label>
         </details>
         <PlotView
           v-if="figures.volcano && tab === 'differential'"
@@ -265,6 +269,8 @@ const violinStale = computed(() => {
         <p class="muted">特征选择和隐藏零值不重新检验，两图共享同一份全特征 FDR。</p></template
       >
       <ResultTable name="differential" heading />
+      <FeaturePicker v-if="!has('differential')" v-model="selectedFeatures" />
+      <GroupComparison />
     </div>
     <div class="card">
       <h2>各组差异 Marker</h2>

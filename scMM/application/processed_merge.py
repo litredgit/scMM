@@ -14,6 +14,46 @@ from scMM.util.intensity import intensity_states, write_intensity_states
 
 from .merge_metadata import annotation, mapping_rows, sample_values, values64
 from .merge_sources import MAX_VALUES, check_size, extra_values
+from .processing import ProcessingParameters
+
+
+def _eic_methods(data):
+    return _eic_methods_from_uns(data.uns)
+
+
+def _eic_methods_from_uns(uns):
+    found = set()
+    scmm_meta = uns.get("scmm")
+    if isinstance(scmm_meta, dict) and scmm_meta.get("file_meta_json"):
+        file_meta = json.loads(scmm_meta["file_meta_json"])
+        entries = file_meta.get("per_file_meta")
+        items = entries if isinstance(entries, list) and entries else [file_meta]
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            if item.get("eic_method"):
+                found.add(str(item["eic_method"]))
+            elif item.get("peak_algorithm") or item.get("extraction_method"):
+                found.add(ProcessingParameters.eic_method)
+    batch_meta = uns.get("project_batch")
+    if isinstance(batch_meta, dict) and batch_meta.get("request_json"):
+        request = json.loads(batch_meta["request_json"])
+        included = batch_meta.get("included_samples")
+        included = set(included) if included is not None else None
+        for sample in request.get("samples", []):
+            if not isinstance(sample, dict) or (
+                included is not None and sample.get("id") not in included
+            ):
+                continue
+            if isinstance(params := sample.get("parameters"), dict):
+                found.add(str(params.get("eic_method", ProcessingParameters.eic_method)))
+    merge_meta = json.loads(uns.get("scmm_merge_json", "{}"))
+    if "eic_methods" in merge_meta:
+        found.update(merge_meta["eic_methods"])
+    else:
+        for snapshot in uns.get("scmm_merge_sources", {}).values():
+            found.update(_eic_methods_from_uns(snapshot["uns"]))
+    return found
 
 
 def masses(data, key):
@@ -160,17 +200,21 @@ def prepare(inputs, options):
     ):
         raise ValueError("共同元数据字段重复或与样本/来源保留字段冲突")
     seen = set()
+    eic_methods = set()
     for entry in inputs:
         for role in ("data", "baseline"):
             data = entry[role]
             if id(data) in seen:
                 continue
             seen.add(id(data))
+            eic_methods.update(_eic_methods(data))
             values64(data.X, finite=True)
             for value in data.layers.values():
                 values64(value)
             if data.raw is not None:
                 values64(data.raw.X)
+    if len(eic_methods) > 1:
+        raise ValueError("合并的输入数据集使用了不同的 EIC 定量方式，无法直接合并。")
     roles = {
         "data": axis_plan(inputs, options, "data"),
         "baseline": axis_plan(inputs, {**options, "mode": "union"}, "baseline"),
@@ -179,6 +223,7 @@ def prepare(inputs, options):
         raise ValueError("当前及完整起点的矩阵/分来源层/raw 超过 2000 万数值工程门限，不静默丢层")
     # Check metadata conversion before granting a preview token, without constructing matrices.
     for role, plan in roles.items():
+        plan["eic_methods"] = sorted(eic_methods)
         observations, _ = observations_for(inputs, options, plan, role, "preview")
         variable_frame(inputs, plan, role)
         for key in common:
@@ -345,6 +390,7 @@ def assemble(inputs, options, plan, role, namespace):
             "merge_id": namespace,
             "output_shape": list(result.shape),
             "role": role,
+            "eic_methods": plan["eic_methods"],
             "mode": "union" if role == "baseline" else options["mode"],
             "requested_current_mode": options["mode"],
             "reference": options["reference"],

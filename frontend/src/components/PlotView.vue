@@ -447,6 +447,8 @@ function figureIdentity(figure: Figure) {
     'method_result',
     'method_result_identity',
     'batch_spectrum',
+    'candidate_annotation_version',
+    'parameters',
   ]
   return Object.fromEntries(
     keys.filter((key) => Object.hasOwn(metadata, key)).map((key) => [key, metadata[key]]),

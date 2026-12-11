@@ -5,8 +5,10 @@ import json
 from copy import deepcopy
 from dataclasses import asdict
 from pathlib import Path
+from threading import BoundedSemaphore
 from uuid import uuid4
 
+import numpy as np
 import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
@@ -32,6 +34,8 @@ from .project_batch import (
 from .projects import sample_parameters
 from .raw_preview import RawPreviewService
 from .web_support import figure_view, table_view
+
+_LOCKMASS_SLOT = BoundedSemaphore(1)
 
 
 def validated_parameters(values, plugins):
@@ -205,9 +209,48 @@ class RawWorkflow:
             if kind == "tic":
                 frame = preview.total_ion_chromatogram(**common)
             elif kind == "eic":
-                frame = preview.extracted_ion_chromatograms(
-                    options["references"], ppm_tolerance=options["ppm"], **common
-                )
+                method = options.get("eic_method", "profile_window")
+                parameters = sample_parameters(project, sample)
+                if method == "configured":
+                    method = parameters.get("eic_method", "assigned_centroid")
+                detail = {
+                    "eic_method": method,
+                    "resolution": parameters["resolution"]
+                    if method in {"assigned_centroid", "nearest_centroid"}
+                    else None,
+                }
+                if method == "profile_window":
+                    frame = preview.extracted_ion_chromatograms(
+                        options["references"], ppm_tolerance=options["ppm"], **common
+                    )
+                else:
+                    from scMM.file.io import align_frame
+
+                    targets = np.unique(options["references"])
+                    if not len(targets) or not np.isfinite(targets).all() or (targets <= 0).any():
+                        raise ValueError("请选择有限且大于零的目标 m/z。")
+                    values, scans = align_frame(
+                        preview.experiment,
+                        targets,
+                        options["ppm"],
+                        **common,
+                        eic_method=method,
+                        resolution_200=parameters["resolution"],
+                    )
+                    frame = pd.concat(
+                        [
+                            pd.DataFrame(
+                                {
+                                    "scan_index": scans.index,
+                                    "rt_seconds": scans.rt.to_numpy(),
+                                    "intensity": values[target].to_numpy(),
+                                    "reference_mz": target,
+                                }
+                            )
+                            for target in targets
+                        ],
+                        ignore_index=True,
+                    )
             else:
                 spectrum = {
                     "mz_range": options["mz_range"],
@@ -225,6 +268,107 @@ class RawWorkflow:
                 )
         workspace.raw["frames"][kind] = frame
         return frame, detail
+
+    def raw_lockmass_qc(self, identity, revision, sample_id, **options):
+        from plotly.subplots import make_subplots
+
+        from scMM.file.lockmass import lockmass_qc
+
+        if not _LOCKMASS_SLOT.acquire(blocking=False):
+            raise ValueError("已有 Lock mass 质控任务正在计算。")
+        try:
+            with self.access(identity, operation="preview") as workspace:
+                workspace.check(revision)
+                project = workspace.require_project()
+                sample = self.sample(project, sample_id)
+                if not workspace.raw or workspace.raw["sample_id"] != sample_id:
+                    raise ValueError("请先打开当前样本。")
+                preview = workspace.raw["preview"]
+                current = self.raw_identity(sample)
+                if current != preview.open_identity or str(preview.path) != sample["path"]:
+                    raise ValueError("原始文件已改变，请重新打开。")
+                resolution = sample_parameters(project, sample)["resolution"]
+                checked_revision = workspace.revision
+                experiment = preview.experiment
+            frames, locks = lockmass_qc(experiment, resolution=resolution, **options)
+        finally:
+            _LOCKMASS_SLOT.release()
+        figure = make_subplots(
+            rows=2,
+            cols=2,
+            specs=[[{"colspan": 2}, None], [{}, {}]],
+            subplot_titles=(
+                "MS1 mass drift",
+                "MS1 frame coverage",
+                "Paired estimated residuals",
+            ),
+        )
+        for mass, points in locks.dropna(subset=["observed_ppm"]).groupby("mz"):
+            figure.add_scattergl(
+                x=points.rt_seconds,
+                y=points.observed_ppm,
+                mode="markers",
+                name=f"m/z {mass:.6f}",
+                row=1,
+                col=1,
+            )
+        figure.add_scattergl(
+            x=frames.rt_seconds,
+            y=frames.shift_ppm,
+            name="Estimated shift",
+            mode="lines",
+            row=1,
+            col=1,
+        )
+        counts = frames.status.value_counts()
+        figure.add_bar(x=counts.index, y=counts, name="Frames", row=2, col=1)
+        pairs = locks.dropna(subset=["residual_ppm"])
+        if not pairs.empty:
+            edges = np.histogram_bin_edges(np.r_[pairs.observed_ppm, pairs.residual_ppm], bins=40)
+            for key, title in (
+                ("observed_ppm", "Observed"),
+                ("residual_ppm", "Estimated residual"),
+            ):
+                values, _ = np.histogram(pairs[key], bins=edges)
+                figure.add_bar(
+                    x=(edges[1:] + edges[:-1]) / 2,
+                    y=values,
+                    name=title,
+                    width=np.diff(edges),
+                    opacity=0.64,
+                    row=2,
+                    col=2,
+                )
+        figure.update_xaxes(title="RT (s)", row=1, col=1)
+        figure.update_yaxes(title="Mass error (ppm)", row=1, col=1)
+        figure.update_yaxes(title="MS1 scans", row=2, col=1)
+        figure.update_xaxes(title="Mass error (ppm)", row=2, col=2)
+        figure.update_yaxes(title="Matched peaks", row=2, col=2)
+        figure.update_layout(
+            title="Lock mass quality control",
+            barmode="overlay",
+            height=620,
+            meta={
+                "scmm_chromatogram": False,
+                "sample_id": sample_id,
+                "input_identity": current,
+                "parameters": {**options, "resolution": resolution},
+                "export_tables": {
+                    "frames": frames.to_csv(index=False),
+                    "locks": locks.to_csv(index=False),
+                },
+            },
+        )
+        with self.access(identity) as workspace:
+            workspace.check(checked_revision)
+            sample = self.sample(workspace.require_project(), sample_id)
+            if (
+                not workspace.raw
+                or workspace.raw.get("preview") is not preview
+                or self.raw_identity(sample) != current
+            ):
+                raise ValueError("原始文件在检查期间改变。")
+            return {"workspace": self.view(workspace), "value": figure_view(style_figure(figure))}
 
     def raw_plot(self, identity, sample_id, kind, options):
         with self.access(identity, operation="preview") as workspace:
@@ -259,7 +403,7 @@ class RawWorkflow:
                 yaxis_title="Intensity",
                 meta={
                     **({"scmm_spectrum": True} if x == "mz" else {"scmm_chromatogram": True}),
-                    "parameters": options,
+                    "parameters": {**options, **detail} if kind == "eic" else options,
                     "sample_id": sample_id,
                     "detail": detail,
                     "input_identity": workspace.raw["preview"].open_identity
@@ -563,6 +707,13 @@ class RawWorkflow:
 
         return self.mutate(identity, revision, action)
 
+    def combine_extraction_lists(self, identity, revision, **options):
+        with self.access(identity, operation="update") as workspace:
+            workspace.check(revision)
+            value = mz_lists.combine(workspace.require_project(), **options)
+            workspace.revision += 1
+            return {"workspace": self.view(workspace), "value": value}
+
     def extraction_spectrum(self, identity, revision, path, sample_id):
         from .extraction_spectra import describe_profile
 
@@ -729,7 +880,7 @@ class RawWorkflow:
                             }
             return {"sample_id": sample_id, "cell_windows": []}
 
-    def batch_signal(self, identity, revision, path, sample_id):
+    def batch_signal(self, identity, revision, path, sample_id, *, show_tic=False):
         from .preview_cache import load_detection
         from .projects import child_path
 
@@ -754,7 +905,7 @@ class RawWorkflow:
             parameters = {**source["parameters"]}
             if request.get("max_zero_override") is not None:
                 parameters["max_zero_frac"] = request["max_zero_override"]
-            figure = cell_detection_figure(detection)
+            figure = cell_detection_figure(detection, show_tic=show_tic)
             figure.update_layout(
                 meta={
                     **figure.layout.meta,

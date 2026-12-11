@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, shallowRef, watch } from 'vue'
 import CalculationPanel from '../../components/CalculationPanel.vue'
 import SectionNav from '../../../../components/SectionNav.vue'
 import type { Figure } from '../../../../api/types'
@@ -30,9 +30,43 @@ const {
   loadResult,
   draw,
   loadWithPlot,
+  refreshAnalysis,
 } = useAnalysisContext()
 const diagnostic = ref('roc')
 const shapDisplay = ref('shap_plot')
+const modelEffect = shallowRef<Figure>()
+const modelEffectKind = ref<'model_effects' | 'pls_permutation'>('model_effects')
+const effectOutput = ref(0)
+const permutations = ref(19)
+watch(
+  () => [
+    info.value?.token[0],
+    info.value?.token[1],
+    info.value?.live_results.includes('supervised'),
+    modelReport.value,
+  ],
+  () => {
+    modelEffect.value = undefined
+  },
+)
+async function modelDiagnostic(kind: 'model_effects' | 'pls_permutation', saved = false) {
+  await store.analysisTransaction(async (api) => {
+    const figure = saved
+      ? await api.read<Figure>(`/analysis/figures/${kind}`)
+      : await api.command<Figure>('/analysis/plot', {
+          kind,
+          options:
+            kind === 'model_effects'
+              ? { output: effectOutput.value }
+              : { repetitions: permutations.value, seed: train.random_state },
+        })
+    if (figure && api.isCurrent?.() !== false) {
+      await refreshAnalysis(api)
+      modelEffectKind.value = kind
+      modelEffect.value = figure
+    }
+  })
+}
 const latentConflict = computed(() => info.value?.embeddings.includes(latentKey.value))
 const validationWarnings = computed(() => {
   const audit = modelReport.value?.validation_audit as { warnings?: string[] } | undefined
@@ -60,7 +94,11 @@ async function showConfusion(normalize: boolean) {
 async function showShap(kind: string) {
   const value = await store.command<Figure>('/analysis/plot', {
     kind,
-    options: { ...shapView, feature: shapView.feature || null },
+    options: {
+      ...shapView,
+      feature: shapView.feature || null,
+      color_feature: shapView.color_feature || null,
+    },
   })
   if (value) {
     figures.value = { ...figures.value, [kind]: value }
@@ -286,6 +324,79 @@ async function showShap(kind: string) {
         <summary>完整监督诊断与验证报告</summary>
         <ReportView :value="modelReport" />
       </details>
+      <details v-if="has('supervised')">
+        <summary>拟合特征参数与 PLS-DA 置换</summary>
+        <div class="field-grid">
+          <label
+            >模型参数分量（从 0 开始）<input
+              v-model.number="effectOutput"
+              type="number"
+              min="0"
+              :disabled="store.busy"
+          /></label>
+          <label
+            >独立来源置换次数<input
+              v-model.number="permutations"
+              type="number"
+              min="9"
+              max="99"
+              :disabled="store.busy"
+          /></label>
+        </div>
+        <div class="actions">
+          <button
+            class="preview"
+            :disabled="
+              store.busy ||
+              !info?.live_results.includes('supervised') ||
+              typeof effectOutput !== 'number' ||
+              !Number.isInteger(effectOutput) ||
+              effectOutput < 0
+            "
+            @click="modelDiagnostic('model_effects')"
+          >
+            查看拟合特征参数
+          </button>
+          <button
+            class="preview"
+            :disabled="
+              store.busy ||
+              !info?.live_results.includes('supervised') ||
+              typeof permutations !== 'number' ||
+              !Number.isInteger(permutations) ||
+              permutations < 9 ||
+              permutations > 99 ||
+              typeof train.random_state !== 'number' ||
+              !Number.isInteger(train.random_state) ||
+              train.random_state < 0 ||
+              train.random_state > 2147483647
+            "
+            @click="modelDiagnostic('pls_permutation')"
+          >
+            运行分组 PLS-DA 置换
+          </button>
+          <button
+            class="preview"
+            :disabled="store.busy || !info?.figures.includes('model_effects')"
+            @click="modelDiagnostic('model_effects', true)"
+          >
+            读取已保存特征参数
+          </button>
+          <button
+            class="preview"
+            :disabled="store.busy || !info?.figures.includes('pls_permutation')"
+            @click="modelDiagnostic('pls_permutation', true)"
+          >
+            读取已保存置换图
+          </button>
+        </div>
+        <PlotView
+          v-if="modelEffect && tab === 'supervised'"
+          :key="modelEffectKind"
+          :figure="modelEffect"
+          :name="modelEffectKind"
+        />
+      </details>
     </section>
     <section id="supervised-shap" class="task-section">
       <h3>SHAP 特征解释</h3>
@@ -341,6 +452,9 @@ async function showShap(kind: string) {
             type="number"
             min="0" /></label
         ><label>依赖图特征编号<input v-model="shapView.feature" :disabled="store.busy" /></label>
+        <label
+          >依赖图着色特征<input v-model="shapView.color_feature" :disabled="store.busy"
+        /></label>
         <label
           >显示特征数<input
             v-model.number="shapView.top"

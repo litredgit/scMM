@@ -10,7 +10,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from scMM.application import deployment_maintenance as policy
-from scMM.application.deployment_client import local_admin, stop_workers
+from scMM.application.deployment_client import local_admin, owned_workers, stop_workers
 from scMM.application.identity import actor
 from tests.support.auth import login_client
 from tests.support.maintenance import closure_app, stale_page
@@ -220,6 +220,33 @@ def test_stale_task_pid_is_never_signalled(tmp_path, monkeypatch):
     state = json.loads(task.read_text(encoding="utf-8"))
     assert state["status"] == "interrupted"
     assert state["samples"][0]["status"] == "succeeded"
+
+
+def test_worker_ownership_prefers_project_root_then_task_path(tmp_path, monkeypatch):
+    repo = tmp_path / "repo"
+    root = tmp_path / "projects"
+    other = tmp_path / "isolated"
+
+    def process(*args, project_root=None):
+        env = {"SCMM_PROJECT_ROOT": str(project_root)} if project_root else {}
+        return SimpleNamespace(
+            info={"cmdline": ["python", "-m", "scMM.application.cluster_diagnostics_job", *args]},
+            cwd=lambda: str(repo),
+            environ=lambda: env,
+        )
+
+    local = process(str(other / "tmp"), project_root=root)
+    foreign = process(str(root / "tmp"), project_root=other)
+    legacy_local = process(str(root / "tmp"))
+    legacy_foreign = process(str(other / "tmp"))
+    legacy_repo = process()
+    monkeypatch.setenv("SCMM_DEPLOY_REPOSITORY", str(repo))
+    monkeypatch.setattr(
+        "scMM.application.deployment_client.psutil.process_iter",
+        lambda _: [local, foreign, legacy_local, legacy_foreign, legacy_repo],
+    )
+    config = SimpleNamespace(values={"project_root": str(root), "output": {}})
+    assert owned_workers(config) == [local, legacy_local, legacy_repo]
 
 
 def test_actual_worker_exit_and_completed_sample_preservation(tmp_path):

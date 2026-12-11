@@ -106,6 +106,8 @@ export function useTimeAnalysis() {
     () => {
       result.value = undefined
       figure.value = undefined
+      form.plot_branch = ''
+      form.trend_feature = ''
     },
   )
   watch(
@@ -227,8 +229,15 @@ export function useTimeAnalysis() {
             options: {
               key,
               coordinate_key: selected.value?.kind === 'palantir' ? form.plot_coordinate_key : null,
+              branch: selected.value?.kind === 'palantir' ? form.plot_branch || null : null,
+              cluster_heatmaps: selected.value?.kind === 'trend_clusters' && form.cluster_heatmaps,
               ...(selected.value?.kind === 'trends'
-                ? { plot_top_n: form.plot_top_n, display_standardize: form.display_standardize }
+                ? {
+                    plot_top_n: form.plot_top_n,
+                    display_standardize: form.display_standardize,
+                    trend_feature: form.trend_feature || null,
+                    trend_style: form.trend_style,
+                  }
                 : {}),
             },
           })

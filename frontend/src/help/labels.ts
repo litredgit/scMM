@@ -284,6 +284,16 @@ export const names: Record<string, string> = {
   euclidean: '欧氏距离',
   manhattan: '曼哈顿距离',
   cosine: '余弦距离',
+  eic_method: 'EIC 匹配方式',
+  batch_correction: '批次校正',
+  wgcna: 'WGCNA 共表达网络',
+  pertpy: 'Pertpy 扰动分析',
+  cluster_trajectory: '定向簇中心树',
+  group_comparison: '分组比较图',
+  pca_loadings: 'PCA 特征载荷',
+  cluster_diagnostics: '聚类诊断图',
+  model_effects: '拟合特征参数',
+  pls_permutation: 'PLS-DA 整组置换图',
 }
 export function displayName(value: unknown): string {
   const key = String(value ?? '')
@@ -301,6 +311,7 @@ export function layerName(value: string) {
     impute: '插补',
     remove_outliers: '去异常',
     restore: '恢复',
+    batch_correction: '批次校正',
   }
   return `${methods[found[1]!] ?? displayName(found[1]!)} ${Number(found[2]) + 1}`
 }

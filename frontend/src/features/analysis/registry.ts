@@ -3,6 +3,8 @@ import StabilityPanel from './modules/StabilityPanel.vue'
 import FeatureEmbeddingPanel from './modules/FeatureEmbeddingPanel.vue'
 import FeatureScatterPanel from './modules/FeatureScatterPanel.vue'
 import HeatmapPanel from './modules/HeatmapPanel.vue'
+import WgcnaPanel from './modules/WgcnaPanel.vue'
+import PertpyPanel from './modules/PertpyPanel.vue'
 import ClusteringPanel from './modules/embedding/ClusteringPanel.vue'
 import EmbeddingPanel from './modules/embedding/EmbeddingPanel.vue'
 import DifferentialPanel from './modules/differential/DifferentialPanel.vue'
@@ -66,4 +68,20 @@ export const analysisModules: readonly AnalysisModule[] = [
     requires: ['matrix', 'observations'],
   },
   ...bundledAnalysis,
+  {
+    id: 'pertpy',
+    name: 'Pertpy 扰动分析',
+    group: '统计比较',
+    component: PertpyPanel,
+    plugin: 'pertpy',
+    requires: ['matrix', 'observations'],
+  },
+  {
+    id: 'wgcna',
+    name: 'WGCNA',
+    group: '统计比较',
+    component: WgcnaPanel,
+    plugin: 'network',
+    requires: ['matrix'],
+  },
 ]

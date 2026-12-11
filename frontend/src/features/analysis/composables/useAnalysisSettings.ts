@@ -84,6 +84,10 @@ export function useAnalysisSettings() {
     kernel_stat: 'median',
     plot_top_n: 30,
     display_standardize: true,
+    trend_feature: '',
+    trend_style: 'scatter',
+    plot_branch: '',
+    cluster_heatmaps: false,
     trend_key: '',
     trend_metric: 'correlation',
     trend_cluster_method: 'leiden',
@@ -164,7 +168,13 @@ export function useAnalysisSettings() {
     criterion: 'gini',
     max_samples: '',
   })
-  const shapView = reactive({ class_index: 0, cell_index: 0, feature: '', top: 20 })
+  const shapView = reactive({
+    class_index: 0,
+    cell_index: 0,
+    feature: '',
+    color_feature: '',
+    top: 20,
+  })
   const ldaSolver = ref('svd'),
     validation = ref('grouped'),
     latentKey = ref('X_latent'),
@@ -182,7 +192,13 @@ export function useAnalysisSettings() {
     featureOffset = ref(0)
   const selectedFeatures = ref<string[]>([]),
     hideZero = ref(false),
-    volcano = reactive({ fdr: 0.05, fold_change: 1, labels: 10, order: 'fdr' })
+    volcano = reactive({
+      fdr: 0.05,
+      fold_change: 1,
+      labels: 10,
+      order: 'fdr',
+      label_selected: false,
+    })
   const legend = ref('right')
 
   const initial = JSON.parse(JSON.stringify(settingsSnapshot()))

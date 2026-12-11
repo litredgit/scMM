@@ -15,7 +15,7 @@ import psutil
 
 from .auth import AuthStore, digest
 from .deployment_maintenance import GRACE_SECONDS, SNAPSHOT_SECONDS
-from .monitor_probe import TASK_PATHS, owned_by_roots, worker_kind
+from .monitor_probe import TASK_PATHS, worker_kind, worker_paths, worker_project_root
 from .projects import write_json
 from .server_config import load_server_config
 
@@ -110,11 +110,16 @@ def owned_workers(config):
         args = process.info["cmdline"] or []
         if worker_kind(args) is None:
             continue
-        uses_repository = any(a.startswith(str(repository) + "/") for a in args)
         with suppress(psutil.NoSuchProcess, psutil.AccessDenied):
-            uses_repository = uses_repository or Path(process.cwd()).is_relative_to(repository)
-        with suppress(psutil.NoSuchProcess, psutil.AccessDenied):
-            if uses_repository or owned_by_roots(process, args, roots):
+            project_root = worker_project_root(process)
+            paths = worker_paths(args)
+            if project_root is not None:
+                owned = project_root == roots[0]
+            elif paths:
+                owned = any(path.is_relative_to(root) for path in paths for root in roots)
+            else:
+                owned = Path(process.cwd()).is_relative_to(repository)
+            if owned:
                 workers.append(process)
     return workers
 

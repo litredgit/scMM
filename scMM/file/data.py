@@ -49,6 +49,7 @@ class CyESIData(DatasetProcessingMixin, DatasetInteropMixin):
         rt_range=None,
         frame_range=None,
         spectrum_hook=None,
+        eic_method="assigned_centroid",
         **preprocess_kwds,
     ) -> Self:
         """Load, align, and preprocess one mzML/mzXML or profile Thermo RAW file."""
@@ -67,6 +68,7 @@ class CyESIData(DatasetProcessingMixin, DatasetInteropMixin):
             rt_range=rt_range,
             frame_range=frame_range,
             spectrum_hook=spectrum_hook,
+            eic_method=eic_method,
         )
         return cls._from_raw_state(state, preprocess_kwds)
 

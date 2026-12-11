@@ -56,6 +56,145 @@ def query(workflow, version, **kwargs):
     return response.json()
 
 
+def test_candidate_composition_binds_active_version(workflow, monkeypatch):
+    import json
+    from io import BytesIO
+    from zipfile import ZipFile
+
+    setup_lipids(workflow, monkeypatch)
+    version = run_lipids(workflow)
+    post = workflow[-1]
+    response = post(
+        "/analysis/plot",
+        {
+            "kind": "set_comparison",
+            "options": {
+                "group_key": "group",
+                "groups": ["a", "b"],
+                "entity": "candidate",
+                "composition": True,
+            },
+        },
+    )
+    response.raise_for_status()
+    figure = response.json()["value"]
+    meta = figure["layout"]["meta"]
+    assert meta["candidate_annotation_version"] == version
+    assert "Glycerophosphocholines" in meta["export_tables"]["composition"]
+
+    def export():
+        return workflow[0].post(
+            "/api/v1/workspace/figures/data", headers=workflow[1], json={"figure": figure}
+        )
+
+    def check_figure():
+        return workflow[0].post(
+            "/api/v1/workspace/figures/check",
+            headers=workflow[1],
+            json={
+                "metadata": {
+                    "dataset_token": meta["dataset_token"],
+                    "candidate_annotation_version": meta["candidate_annotation_version"],
+                }
+            },
+        )
+
+    def pdf_figure():
+        return workflow[0].post(
+            "/api/v1/workspace/figures/pdf",
+            headers=workflow[1],
+            json={
+                "svg": '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"></svg>',
+                "identity": {
+                    "dataset_token": meta["dataset_token"],
+                    "candidate_annotation_version": meta["candidate_annotation_version"],
+                },
+            },
+        )
+
+    assert get(workflow, "/analysis/figures/set_comparison").status_code == 200
+    assert export().status_code == 200
+    assert check_figure().status_code == 204
+    assert pdf_figure().status_code == 200
+    assert "set_comparison" in get(workflow, "/analysis").json()["figures"]
+    assert (
+        workflow[0]
+        .get(
+            "/api/v1/workspace/results/download?kind=figure&key=set_comparison",
+            headers=workflow[1],
+        )
+        .status_code
+        == 200
+    )
+
+    post("/lipids/activate", {"version": ""}).raise_for_status()
+    assert get(workflow, "/analysis/figures/set_comparison").status_code == 400
+    assert export().status_code == 400
+    assert check_figure().status_code == 400
+    assert pdf_figure().status_code == 400
+    assert "set_comparison" not in get(workflow, "/analysis").json()["figures"]
+    assert (
+        workflow[0]
+        .get(
+            "/api/v1/workspace/results/download?kind=figure&key=set_comparison",
+            headers=workflow[1],
+        )
+        .status_code
+        == 400
+    )
+    report_zip = workflow[0].get(
+        "/api/v1/workspace/results/download",
+        params={"kind": "report_zip", "key": json.dumps(meta["dataset_token"])},
+        headers=workflow[1],
+    )
+    assert report_zip.status_code == 200
+    with ZipFile(BytesIO(report_zip.content)) as archive:
+        manifest = json.loads(archive.read("metadata.json"))
+        assert "set_comparison" in manifest.get("omitted_figures", {})
+
+
+def test_prm_target_label_follows_candidate_review(workflow, monkeypatch):
+    from io import BytesIO
+    from zipfile import ZipFile
+
+    setup_lipids(workflow, monkeypatch)
+    version = run_lipids(workflow)
+    post = workflow[-1]
+    rows = query(workflow, version)["candidates"]["rows"]
+    for name in ("Synthetic A", "Synthetic B"):
+        row = next(row for row in rows if row["feature_id"] == "f0" and row["name"] == name)
+        post(
+            "/lipids/review",
+            {
+                "version": version,
+                "feature_id": "f0",
+                "candidate_ids": [row["candidate_id"]],
+            },
+        ).raise_for_status()
+        result = post(
+            "/lipids/prm",
+            {
+                "version": version,
+                "targets": [{"feature_id": "f0", "charge": 1}],
+                "settings": {
+                    "model": "exploris_480",
+                    "polarity": "Positive",
+                    "resolution": 30000,
+                    "max_it": 50,
+                    "isolation": 1,
+                    "hcd": [25],
+                    "runtime": 5,
+                },
+            },
+        )
+        result.raise_for_status()
+        with ZipFile(BytesIO(result.content)) as archive:
+            import csv
+
+            target = next(csv.DictReader(StringIO(archive.read("targets.csv").decode())))
+        assert target["Compound"] == f"f0 - {name}"
+
+
 def test_profile_and_acquisition_msms_are_bound_to_original_scan_and_saved(workflow, monkeypatch):
     from base64 import b64encode
 

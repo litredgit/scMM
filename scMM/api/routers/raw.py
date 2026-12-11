@@ -49,6 +49,11 @@ def detect_range(body: s.SampleRequest, manager: Service, identity: Identity):
         return {"workspace": manager.view(workspace), "value": {"range": bounds}}
 
 
+@router.post("/workspace/raw/lockmass-qc")
+def lockmass_qc(body: s.LockMassQc, manager: Service, identity: Identity):
+    return manager.raw_lockmass_qc(identity, **body.model_dump())
+
+
 @router.post("/workspace/raw/plot")
 def raw_plot(body: s.RawPlot, manager: Service, identity: Identity):
     options = body.model_dump(exclude={"sample_id", "kind"})

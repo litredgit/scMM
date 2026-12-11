@@ -164,9 +164,13 @@ class AnalysisWorkspace:
             )
             states["X"] = states.get(parameters["layer"], "unknown")
         elif operation != "reset":
-            source = (parameters["layer"] or "X") if operation == "plugin_preprocess" else "X"
+            source = (
+                (parameters.get("layer") or "X")
+                if operation in {"plugin_preprocess", "batch_correction"}
+                else "X"
+            )
             semantics["X"] = transform_value_state(semantics[source], operation, parameters)
-            states["X"] = transformed_state(states["X"], operation, parameters)
+            states["X"] = transformed_state(states[source], operation, parameters)
         # Reset's candidate is the full baseline, including its actual X lineage.
         if clear_derived:
             self._clear_derived(candidate)
@@ -238,6 +242,15 @@ class AnalysisWorkspace:
             "impute",
             {"method": method, "missing_values": 0, "effective_parameters": params},
         )
+
+    def batch_correction(self, **options):
+        from scMM.analysis.batch_correction import correct
+
+        data = self.require_data()
+        values = correct(data, **options)
+        candidate = data.copy()
+        candidate.X = values
+        self._commit(candidate, "batch_correction", {**options, "method_version": 1})
 
     def filter(self, *, min_total=0.0, min_detected=0.2, min_feature_fraction=0.2):
         data = self.require_data()

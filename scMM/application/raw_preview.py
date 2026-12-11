@@ -40,6 +40,8 @@ def detection_from_payload(payload):
         }
     )
     traces.loc[payload["cell_idx"], "cell_apex"] = True
+    if "ms1_tic" in payload["frame_obs"]:
+        traces["ms1_tic"] = payload["frame_obs"]["ms1_tic"].to_numpy(copy=True)
     baseline = payload.get("reference_baseline")
     if not references:
         traces["aligned_intensity"] = signal.sum(axis=1).to_numpy()
@@ -151,7 +153,9 @@ class RawFilePreview:
             parameters.frame_range,
         )
         if targets is None:
-            state = align_raw_experiment(self.experiment, self.metadata, self.path, config)
+            state = align_raw_experiment(
+                self.experiment, self.metadata, self.path, config, eic_method=parameters.eic_method
+            )
         else:
             from scMM.file._dataset_loading import DatasetState, _annotate_single_file_frames
             from scMM.file.io import align_frame
@@ -168,13 +172,16 @@ class RawFilePreview:
                 reference=reference_alignment(parameters, reference_mz, reference_ppm_tol)
                 if targeted
                 else None,
+                eic_method=parameters.eic_method,
             )
             if excluded:
                 frame = frame.drop(columns=list(excluded))
             metadata = dict(self.metadata)
             _annotate_single_file_frames(obs, metadata)
             metadata.update(
-                ref_mz=parameters.ref_mz, mz_range=[parameters.mz_min, parameters.mz_max]
+                eic_method=parameters.eic_method,
+                ref_mz=parameters.ref_mz,
+                mz_range=[parameters.mz_min, parameters.mz_max],
             )
             state = DatasetState(
                 frame,

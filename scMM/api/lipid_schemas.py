@@ -22,6 +22,45 @@ class LipidNetworkOptions(Controls):
     molecule_layer: str = "total"
 
 
+class PrmTarget(Controls):
+    feature_id: str = Field(min_length=1, max_length=200)
+    charge: int = Field(ge=0, le=100)
+    start: float | None = Field(default=None, ge=0, allow_inf_nan=False)
+    stop: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+
+
+class PrmSettings(Controls):
+    model: Literal[
+        "q_exactive",
+        "q_exactive_hf",
+        "q_exactive_hfx",
+        "exploris_120",
+        "exploris_240",
+        "exploris_480",
+    ]
+    polarity: Literal["Positive", "Negative"]
+    resolution: int = Field(gt=0)
+    agc: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+    max_it: int = Field(gt=0)
+    isolation: float = Field(gt=0, allow_inf_nan=False)
+    isolation_offset: float = Field(default=0, allow_inf_nan=False)
+    hcd_mode: Literal["Normalized", "Absolute"] = "Normalized"
+    hcd: list[float] = Field(min_length=1, max_length=5)
+    microscans: int = Field(default=1, ge=1, le=10)
+    spectrum_type: Literal["Profile", "Centroid"] = "Profile"
+    runtime: float = Field(gt=0, allow_inf_nan=False)
+    scheduled: bool = False
+    first_mass: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+    last_mass: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+
+
+class PrmExport(RevisionRequest):
+    source: str = ""
+    version: str = Field(min_length=1)
+    settings: PrmSettings
+    targets: list[PrmTarget] = Field(min_length=1, max_length=1000)
+
+
 class LipidChartOptions(Controls):
     classification_level: Literal["CATEGORY", "MAIN_CLASS", "SUB_CLASS"] = "MAIN_CLASS"
     graph: Literal["feature", "molecule"] = "feature"

@@ -7,6 +7,9 @@ import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 from scipy import sparse, stats
 
+from scMM.plot.colors import PALETTES
+from scMM.plot.density import density_traces
+
 from .plot_scope import group_display_names
 
 
@@ -101,6 +104,18 @@ def association(
     seed=42,
     include_zeros=True,
     method="pearson",
+    style="scatter",
+    x_margin="none",
+    y_margin="none",
+    bins=35,
+    kde_bandwidth=1.0,
+    contour_bandwidth=1.2,
+    contour_levels=8,
+    contour_cutoff=0.07,
+    contour_fill=True,
+    show_points=True,
+    group_key=None,
+    groups=(),
 ):
     if x == y:
         raise ValueError("请选择两个不同的变量。")
@@ -115,15 +130,199 @@ def association(
         if replicate_key not in data.obs or data.obs[replicate_key].isna().any():
             raise ValueError("重复单位列须存在且完整。")
         points["replicate"] = data.obs[replicate_key].astype(str).to_numpy()[keep]
-        fit_points = points.groupby("replicate", sort=False)[["x", "y"]].mean()
         dependencies.append(replicate_key)
+    elif permutations:
+        raise ValueError("置换检验须显式选择独立重复单位；先按重复平均再置换。")
+    if group_key:
+        if (
+            group_key not in data.obs
+            or not 2 <= len(groups) <= 12
+            or len(set(groups)) != len(groups)
+        ):
+            raise ValueError("请选择分组列与 2–12 个不同分组。")
+        points["group"] = data.obs[group_key].astype("string").to_numpy()[keep]
+        names = group_display_names(data, group_key, groups)
+        split = {names[group]: points[points.group.eq(group)].copy() for group in groups}
+        if len(split) != len(groups):
+            split = {group: points[points.group.eq(group)].copy() for group in groups}
+        dependencies.append(group_key)
+        if style != "scatter":
+            raise ValueError("分组叠加时请使用散点。")
     else:
-        if permutations:
-            raise ValueError("置换检验须显式选择独立重复单位；先按重复平均再置换。")
-        fit_points = points[["x", "y"]]
-    a, b = fit_points.x.to_numpy(), fit_points.y.to_numpy()
-    if len(a) < 3 or np.ptp(a) == 0 or np.ptp(b) == 0:
-        raise ValueError("至少需要三个有限且非恒定的分析单位。")
+        split = {"Replicate means" if replicate_key else "Cells": points}
+    budget = 500_000 if method == "kendall" else 20_000_000
+    if (
+        permutations
+        and sum(rows.replicate.nunique() for rows in split.values()) * permutations > budget
+    ):
+        raise ValueError("置换计算超过上限，请减少置换次数。")
+    figure = make_subplots(
+        rows=2 if x_margin != "none" else 1,
+        cols=2 if y_margin != "none" else 1,
+        shared_xaxes=True,
+        shared_yaxes=True,
+        row_heights=[0.24, 0.76] if x_margin != "none" else None,
+        column_widths=[0.80, 0.20] if y_margin != "none" else None,
+        vertical_spacing=0.035,
+        horizontal_spacing=0.035,
+    )
+    row = 2 if x_margin != "none" else 1
+    tables = {name: [] for name in ("cells", "analysis_units", "regression", "statistics")}
+    notes = [
+        "置信带为 OLS 均值响应区间。置换仅在用户声明的独立重复均值间进行，仍依赖重复可交换假设；细胞级拟合仅作描述。"
+    ]
+    skipped = []
+    summaries = []
+    for index, (name, rows) in enumerate(split.items()):
+        fit_points = (
+            rows.groupby("replicate", sort=False)[["x", "y"]].mean()
+            if replicate_key
+            else rows[["x", "y"]]
+        )
+        a, b = fit_points.x.to_numpy(), fit_points.y.to_numpy()
+        if len(a) < 3 or np.ptp(a) == 0 or np.ptp(b) == 0:
+            if not group_key:
+                raise ValueError("至少需要三个有限且非恒定的分析单位。")
+            skipped.append(name)
+            continue
+        lines, summary = _association_fit(
+            a,
+            b,
+            method=method,
+            permutations=permutations,
+            confidence=confidence,
+            seed=seed,
+            unit=replicate_key or "cell",
+        )
+        for table, frame in (
+            ("cells", rows),
+            (
+                "analysis_units",
+                fit_points.rename_axis("replicate").reset_index() if replicate_key else fit_points,
+            ),
+            ("regression", lines),
+            ("statistics", pd.DataFrame([summary])),
+        ):
+            tables[table].append(frame.assign(series=name) if group_key else frame)
+        summaries.append({**summary, "series": name})
+        color = PALETTES["scMM"][index % len(PALETTES["scMM"])]
+        for trace in density_traces(
+            a,
+            b,
+            style=style,
+            bins=bins,
+            bandwidth=contour_bandwidth,
+            levels=contour_levels,
+            cutoff=contour_cutoff,
+            filled=contour_fill,
+        ):
+            figure.add_trace(trace, row=row, col=1)
+        if style == "scatter" or (style == "contour" and show_points):
+            figure.add_trace(
+                go.Scatter(
+                    x=a,
+                    y=b,
+                    mode="markers",
+                    name=name,
+                    legendgroup=name,
+                    marker=dict(color=color, opacity=0.65),
+                ),
+                row=row,
+                col=1,
+            )
+        figure.add_trace(
+            go.Scatter(
+                x=lines.x,
+                y=lines.fit,
+                mode="lines",
+                name="OLS mean",
+                legendgroup=name,
+                showlegend=not group_key,
+                line=dict(color=color),
+            ),
+            row=row,
+            col=1,
+        )
+        figure.add_trace(
+            go.Scatter(
+                x=np.r_[lines.x, lines.x[::-1]],
+                y=np.r_[lines.upper, lines.lower[::-1]],
+                fill="toself",
+                line_width=0,
+                fillcolor=color,
+                opacity=0.2,
+                name="OLS mean-response interval",
+                legendgroup=name,
+                showlegend=not group_key,
+            ),
+            row=row,
+            col=1,
+        )
+        for values, margin, axis, position in (
+            (a, x_margin, "x", (1, 1)),
+            (b, y_margin, "y", (row, 2)),
+        ):
+            if margin != "none":
+                figure.add_trace(
+                    _marginal(values, margin, axis, bins, kde_bandwidth, color, name),
+                    row=position[0],
+                    col=position[1],
+                )
+    if not summaries:
+        raise ValueError("各组至少需要三个有限且非恒定的分析单位。")
+    if skipped:
+        notes.append("有效数不足或变量恒定，未绘制：" + "、".join(skipped))
+    figure.update_xaxes(title_text=x, row=row, col=1, showticklabels=True)
+    figure.update_yaxes(title_text=y, row=row, col=1, showticklabels=True)
+    if x_margin != "none":
+        figure.update_yaxes(title_text="Density", row=1, col=1)
+    if y_margin != "none":
+        figure.update_xaxes(title_text="Density", row=row, col=2)
+    figure.update_layout(
+        title="Numeric association",
+        barmode="overlay",
+        meta={
+            "observation_dependencies": list(dict.fromkeys(dependencies)),
+            "notes": notes,
+            "association": None if group_key else summaries[0],
+            "association_groups": summaries if group_key else [],
+            "export_tables": {
+                key: pd.concat(parts, ignore_index=True).to_csv(index=False)
+                for key, parts in tables.items()
+            },
+        },
+    )
+    return figure
+
+
+def _marginal(values, kind, axis, bins, bandwidth, color, name):
+    if kind == "histogram":
+        return go.Histogram(
+            **{axis: values, "nbins" + axis: bins},
+            histnorm="probability density",
+            opacity=0.45,
+            marker_color=color,
+            showlegend=False,
+            legendgroup=name,
+        )
+    coordinates = np.linspace(values.min(), values.max(), 160)
+    # Bound the work for large plots by evaluating a weighted histogram approximation.
+    counts, edges = np.histogram(values, bins=min(len(values), 200))
+    centers = (edges[1:] + edges[:-1]) / 2
+    scale = np.std(values, ddof=1) * len(values) ** (-0.2) * bandwidth
+    density = stats.norm.pdf((coordinates[:, None] - centers[None, :]) / scale) @ counts
+    density = density / (scale * len(values))
+    return go.Scatter(
+        x=coordinates if axis == "x" else density,
+        y=density if axis == "x" else coordinates,
+        mode="lines",
+        line=dict(color=color),
+        showlegend=False,
+        legendgroup=name,
+    )
+
+
+def _association_fit(a, b, *, method, permutations, confidence, seed, unit):
     fit = stats.linregress(a, b)
     coefficient = (
         float(fit.rvalue) if method == "pearson" else pd.Series(a).corr(pd.Series(b), method=method)
@@ -159,20 +358,6 @@ def association(
                 for _ in range(permutations)
             )
         p = (exceed + 1) / (permutations + 1)
-    figure = go.Figure(
-        go.Scatter(x=a, y=b, mode="markers", name="Replicate means" if replicate_key else "Cells")
-    )
-    figure.add_trace(go.Scatter(x=grid, y=predicted, mode="lines", name="OLS mean"))
-    figure.add_trace(
-        go.Scatter(
-            x=np.r_[grid, grid[::-1]],
-            y=np.r_[predicted + margin, (predicted - margin)[::-1]],
-            fill="toself",
-            line_width=0,
-            opacity=0.2,
-            name="OLS mean-response interval",
-        )
-    )
     lines = pd.DataFrame(
         {"x": grid, "fit": predicted, "lower": predicted - margin, "upper": predicted + margin}
     )
@@ -185,28 +370,10 @@ def association(
         "r2": float(fit.rvalue**2),
         "confidence": confidence,
         "permutation_p": p,
-        "unit": replicate_key or "cell",
+        "unit": unit,
         "seed": seed,
     }
-    figure.update_layout(
-        title="Numeric association",
-        xaxis_title=x,
-        yaxis_title=y,
-        meta={
-            "observation_dependencies": dependencies,
-            "notes": [
-                "置信带为 OLS 均值响应区间。置换仅在用户声明的独立重复均值间进行，仍依赖重复可交换假设；细胞级拟合仅作描述。"
-            ],
-            "association": summary,
-            "export_tables": {
-                "cells": points.to_csv(index=False),
-                "analysis_units": fit_points.to_csv(),
-                "regression": lines.to_csv(index=False),
-                "statistics": pd.DataFrame([summary]).to_csv(index=False),
-            },
-        },
-    )
-    return figure
+    return lines, summary
 
 
 def memberships(
@@ -221,6 +388,8 @@ def memberships(
     entity="feature",
     kind="upset",
     top=30,
+    composition=False,
+    composition_fraction=False,
 ):
     if group_key not in data.obs or len(groups) < 2 or len(set(groups)) != len(groups):
         raise ValueError("请选择至少两个不重复的分组。")
@@ -237,6 +406,7 @@ def memberships(
         result[group] = (counts > 0) & (counts / selected.sum() >= detection_rate)
     result = result.loc[result.any(axis=1)]
     candidate_records = None
+    candidate_version = None
     if entity == "candidate":
         from scMM.util.lipid_annotation import annotation_store, version_valid
 
@@ -244,6 +414,7 @@ def memberships(
         version = next((v for v in store["versions"] if v["id"] == store["active"]), None)
         if version is None or not version_valid(data, version):
             raise ValueError("候选集合需要当前有效的脂质候选版本。")
+        candidate_version = version["id"]
         candidate_records = pd.DataFrame(version["candidates"])
         if candidate_records.empty:
             raise ValueError("当前版本没有候选。")
@@ -273,7 +444,7 @@ def memberships(
     elif annotation_key:
         if annotation_key not in data.var:
             raise ValueError("注释字段不存在。")
-        names = data.var[annotation_key].reindex(result.index).fillna("").astype(str)
+        names = data.var[annotation_key].reindex(result.index).astype("string").fillna("")
     else:
         names = pd.Series(result.index, index=result.index)
     if result.empty:
@@ -292,7 +463,40 @@ def memberships(
         for _, row in patterns.iterrows()
     ]
     figure = go.Figure()
-    if kind == "venn":
+    composition_table = None
+    if composition:
+        if entity == "candidate":
+            from scMM.util.lipid_annotation import LIPID_CLASS_FIELDS
+
+            classes = candidate_records.drop_duplicates("identity").set_index("identity")
+            field = LIPID_CLASS_FIELDS["main_class"]
+            if field not in classes:
+                raise ValueError("候选版本没有可用的分类字段。")
+            classes = classes[field].reindex(result.index)
+        elif annotation_key:
+            classes = names
+        else:
+            raise ValueError("请选择用于分组组成统计的特征分类字段。")
+        classes = classes.astype("string").fillna("").str.strip().replace("", "Unclassified")
+        counts = result.groupby(classes, sort=True).sum().T
+        if counts.shape[1] > 50:
+            raise ValueError("分类超过 50 项，请选择层级较高的分类字段。")
+        fractions = counts.div(counts.sum(axis=1).replace(0, np.nan), axis=0)
+        composition_table = (
+            counts.stack().rename("count").to_frame().join(fractions.stack().rename("fraction"))
+        )
+        composition_table.index.names = ["group_id", "category"]
+        for category in counts:
+            values = fractions[category] if composition_fraction else counts[category]
+            figure.add_bar(
+                x=[display_names[group] for group in groups], y=values, name=str(category)
+            )
+        figure.update_layout(barmode="stack")
+        figure.update_yaxes(
+            title="Fraction" if composition_fraction else "Count",
+            tickformat=".0%" if composition_fraction else None,
+        )
+    elif kind == "venn":
         if len(groups) > 3:
             raise ValueError("Venn 仅支持 2 或 3 组；更多分组请选择 UpSet。")
         # Exact exclusive regions are also exported; overlaps are not area-scaled.
@@ -382,11 +586,16 @@ def memberships(
         )
     exclusive = result.sum(axis=1).eq(1)
     figure.update_layout(
-        title="Candidate set intersections"
-        if entity == "candidate"
-        else "Feature set intersections",
+        title=(
+            "Group category composition"
+            if composition
+            else "Candidate set intersections"
+            if entity == "candidate"
+            else "Feature set intersections"
+        ),
         meta={
             "observation_dependencies": [group_key],
+            **({"candidate_annotation_version": candidate_version} if candidate_version else {}),
             "set_counts": {
                 "union": len(result),
                 "intersection": int(result.all(axis=1).sum()),
@@ -416,4 +625,6 @@ def memberships(
         figure.layout.meta["notes"] = [
             "按数据库版本和数据库记录 ID 统计候选集合；同一记录可由多个特征支持，保留完整映射，不代表已鉴定物质或合并强度。"
         ]
+    if composition_table is not None:
+        figure.layout.meta["export_tables"]["composition"] = composition_table.to_csv()
     return figure

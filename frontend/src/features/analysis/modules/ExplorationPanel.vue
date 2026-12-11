@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { openCsvText } from '../../../api/csvExport'
+import { workspaceBlob } from '../../../api/workspaceDownload'
 import NumericVariable from '../../../components/NumericVariable.vue'
 import ScientificInput from '../../../components/ScientificInput.vue'
 import { computed, ref, watch, shallowRef } from 'vue'
@@ -24,6 +25,25 @@ const groupKey = ref(''),
   setKind = ref('auto'),
   annotation = ref('')
 const entity = ref('feature')
+const composition = ref('none')
+const style = ref('scatter')
+const xMargin = ref('none')
+const yMargin = ref('none')
+const bins = ref(35)
+const kdeBandwidth = ref(1)
+const contourBandwidth = ref(1.2)
+const contourLevels = ref(8)
+const contourCutoff = ref(7)
+const contourFill = ref(true)
+const showPoints = ref(true)
+const associationGroup = ref('')
+const associationGroups = ref<string[]>([])
+const availableGroups = computed(() =>
+  (info.value?.observations[associationGroup.value] ?? []).filter((value) => value.trim()),
+)
+const series = computed(() =>
+  associationGroups.value.filter((value) => availableGroups.value.includes(value)),
+)
 const figure = shallowRef<Figure>()
 const grouping = computed(() => {
   if (groupKey.value && info.value?.observations[groupKey.value]) return groupKey.value
@@ -44,10 +64,58 @@ function changeGrouping(event: Event) {
 const format = computed(() =>
   setKind.value === 'auto' ? (chosen.value.length <= 3 ? 'venn' : 'upset') : setKind.value,
 )
+const validAssociationDensity = computed(() => {
+  const activeStyle = associationGroup.value ? 'scatter' : style.value
+  if (
+    activeStyle === 'hexbin' &&
+    (typeof bins.value !== 'number' ||
+      !Number.isInteger(bins.value) ||
+      bins.value < 8 ||
+      bins.value > 100)
+  )
+    return false
+  if (
+    (xMargin.value === 'kde' || yMargin.value === 'kde') &&
+    (typeof kdeBandwidth.value !== 'number' ||
+      !Number.isFinite(kdeBandwidth.value) ||
+      kdeBandwidth.value < 0.1 ||
+      kdeBandwidth.value > 5)
+  )
+    return false
+  if (activeStyle === 'contour') {
+    if (
+      typeof contourBandwidth.value !== 'number' ||
+      !Number.isFinite(contourBandwidth.value) ||
+      contourBandwidth.value < 0.2 ||
+      contourBandwidth.value > 8
+    )
+      return false
+    if (
+      typeof contourLevels.value !== 'number' ||
+      !Number.isInteger(contourLevels.value) ||
+      contourLevels.value < 2 ||
+      contourLevels.value > 24
+    )
+      return false
+    if (
+      typeof contourCutoff.value !== 'number' ||
+      !Number.isFinite(contourCutoff.value) ||
+      contourCutoff.value < 1 ||
+      contourCutoff.value > 60
+    )
+      return false
+  }
+  return true
+})
 const canDraw = computed(() =>
   kind.value === 'set_comparison'
     ? chosen.value.length >= 2 && (format.value !== 'venn' || chosen.value.length <= 3)
-    : !!target.value && (kind.value !== 'association' || (!!y.value && y.value !== target.value)),
+    : !!target.value &&
+      (kind.value !== 'association' ||
+        (!!y.value &&
+          y.value !== target.value &&
+          validAssociationDensity.value &&
+          (!associationGroup.value || series.value.length >= 2))),
 )
 const meta = computed(
   () =>
@@ -62,6 +130,12 @@ const meta = computed(
             r2: number
             unit: string
           }
+          association_groups?: {
+            series: string
+            n: number
+            correlation: number
+            r2: number
+          }[]
           set_counts?: {
             union: number
             intersection: number
@@ -76,7 +150,28 @@ const sampleName = (key: string) =>
 function exportTable(key: string) {
   const source = figure.value
   const text = meta.value?.export_tables?.[key]
-  if (text !== undefined) openCsvText(key + '.csv', text, () => figure.value === source)
+  const workspace = store.current?.workspace_id
+  if (!source || !workspace || text === undefined) return
+  const project = store.project?.path
+  const isCurrent = () =>
+    figure.value === source &&
+    store.current?.workspace_id === workspace &&
+    store.project?.path === project
+  const metadata = source.layout.meta as Record<string, unknown>
+  openCsvText(key + '.csv', text, isCurrent, () =>
+    workspaceBlob('/figures/check', {
+      workspace,
+      isCurrent,
+      method: 'POST',
+      body: {
+        metadata: {
+          dataset_token: metadata.dataset_token,
+          candidate_annotation_version: metadata.candidate_annotation_version,
+          parameters: metadata.parameters,
+        },
+      },
+    }),
+  )
 }
 const number = (value: number) => (Number.isFinite(value) ? value.toPrecision(5) : '—')
 const notes = computed(
@@ -117,6 +212,48 @@ function options() {
       permutations: permutations.value,
       seed: seed.value,
       include_zeros: zeros.value,
+      style: associationGroup.value ? 'scatter' : style.value,
+      x_margin: xMargin.value,
+      y_margin: yMargin.value,
+      bins:
+        typeof bins.value === 'number' &&
+        Number.isInteger(bins.value) &&
+        bins.value >= 8 &&
+        bins.value <= 100
+          ? bins.value
+          : 28,
+      kde_bandwidth:
+        typeof kdeBandwidth.value === 'number' &&
+        Number.isFinite(kdeBandwidth.value) &&
+        kdeBandwidth.value >= 0.1 &&
+        kdeBandwidth.value <= 5
+          ? kdeBandwidth.value
+          : 1,
+      contour_bandwidth:
+        typeof contourBandwidth.value === 'number' &&
+        Number.isFinite(contourBandwidth.value) &&
+        contourBandwidth.value >= 0.2 &&
+        contourBandwidth.value <= 8
+          ? contourBandwidth.value
+          : 1,
+      contour_levels:
+        typeof contourLevels.value === 'number' &&
+        Number.isInteger(contourLevels.value) &&
+        contourLevels.value >= 2 &&
+        contourLevels.value <= 24
+          ? contourLevels.value
+          : 8,
+      contour_cutoff:
+        typeof contourCutoff.value === 'number' &&
+        Number.isFinite(contourCutoff.value) &&
+        contourCutoff.value >= 1 &&
+        contourCutoff.value <= 60
+          ? contourCutoff.value / 100
+          : 0.07,
+      contour_fill: contourFill.value,
+      show_points: showPoints.value,
+      group_key: associationGroup.value || null,
+      groups: series.value,
     }
   return {
     entity: entity.value,
@@ -127,6 +264,8 @@ function options() {
     intensity_threshold: intensity.value,
     kind: format.value,
     annotation_key: annotation.value || null,
+    composition: composition.value !== 'none',
+    composition_fraction: composition.value === 'fraction',
   }
 }
 async function draw(saved = false) {
@@ -157,6 +296,19 @@ useViewState('exploration', {
   intensity,
   setKind,
   annotation,
+  composition,
+  style,
+  xMargin,
+  yMargin,
+  bins,
+  kdeBandwidth,
+  contourBandwidth,
+  contourLevels,
+  contourCutoff,
+  contourFill,
+  showPoints,
+  associationGroup,
+  associationGroups,
 })
 </script>
 <template>
@@ -238,6 +390,96 @@ useViewState('exploration', {
           选择真实独立重复列后，先计算每个重复的均值，再按所选置换次数检验 Pearson 相关性。
         </p>
       </details>
+      <details v-if="kind === 'association'">
+        <summary>点密度、边缘分布与分组</summary>
+        <fieldset class="field-grid" :disabled="store.busy">
+          <label
+            >图形<select v-model="style" aria-label="关联图形" :disabled="!!associationGroup">
+              <option value="scatter">散点</option>
+              <option value="hexbin">六边形密度</option>
+              <option value="contour">密度等高线</option>
+            </select></label
+          >
+          <label
+            >横轴边缘<select v-model="xMargin">
+              <option value="none">隐藏</option>
+              <option value="histogram">直方图</option>
+              <option value="kde">核密度</option>
+            </select></label
+          >
+          <label
+            >纵轴边缘<select v-model="yMargin">
+              <option value="none">隐藏</option>
+              <option value="histogram">直方图</option>
+              <option value="kde">核密度</option>
+            </select></label
+          >
+          <label
+            v-if="
+              (!associationGroup && style !== 'scatter') ||
+              xMargin === 'histogram' ||
+              yMargin === 'histogram'
+            "
+          >
+            网格或分箱数<input v-model.number="bins" type="number" min="8" max="100" />
+          </label>
+          <label v-if="xMargin === 'kde' || yMargin === 'kde'">
+            核密度带宽倍率<input
+              v-model.number="kdeBandwidth"
+              type="number"
+              min="0.1"
+              max="5"
+              step="0.1"
+            />
+          </label>
+          <template v-if="!associationGroup && style === 'contour'">
+            <label
+              >等高线带宽<input
+                v-model.number="contourBandwidth"
+                type="number"
+                min="0.2"
+                max="8"
+                step="0.1"
+            /></label>
+            <label
+              >等高线层数<input v-model.number="contourLevels" type="number" min="2" max="24"
+            /></label>
+            <label
+              >最低相对密度（%）<input
+                v-model.number="contourCutoff"
+                type="number"
+                min="1"
+                max="60"
+            /></label>
+            <label class="inline-check"
+              ><input v-model="contourFill" type="checkbox" />填充等高线</label
+            >
+            <label class="inline-check"
+              ><input v-model="showPoints" type="checkbox" />叠加散点</label
+            >
+          </template>
+          <label
+            >散点分组<select v-model="associationGroup" @change="associationGroups = []">
+              <option value="">不分组</option>
+              <option v-for="(_, key) in info?.observations" :key="key" :value="key">
+                {{ key }}
+              </option>
+            </select></label
+          >
+        </fieldset>
+        <fieldset v-if="associationGroup" class="sample-sets" :disabled="store.busy">
+          <legend>选择 2–12 个分组</legend>
+          <label v-for="group in availableGroups" :key="group" class="inline-check">
+            <input
+              v-model="associationGroups"
+              type="checkbox"
+              :value="group"
+              :disabled="series.length >= 12 && !series.includes(group)"
+            />
+            {{ group }}
+          </label>
+        </fieldset>
+      </details>
     </template>
     <template v-else>
       <div class="field-grid">
@@ -287,6 +529,13 @@ useViewState('exploration', {
             <option v-for="key in info?.feature_columns" :key="key" :value="key">{{ key }}</option>
           </select>
         </label>
+        <label
+          >分组类别组成<select v-model="composition" :disabled="store.busy">
+            <option value="none">显示集合交集</option>
+            <option value="count">按类别显示数量</option>
+            <option value="fraction">按类别显示比例</option>
+          </select></label
+        >
       </div>
       <fieldset class="sample-sets" :disabled="store.busy">
         <legend>参与比较的样本或组（{{ chosen.length }} / 20）</legend>
@@ -314,6 +563,12 @@ useViewState('exploration', {
       >
         读取已保存图形
       </button>
+    </div>
+    <div v-if="meta?.association_groups?.length" class="actions association-summary">
+      <span v-for="group in meta.association_groups" :key="group.series">
+        {{ group.series }} · n={{ group.n }} · {{ number(group.correlation) }}
+      </span>
+      <button class="download" @click="exportTable('statistics')">分组回归统计 CSV 导出</button>
     </div>
     <div v-if="meta?.association" class="actions association-summary">
       <span

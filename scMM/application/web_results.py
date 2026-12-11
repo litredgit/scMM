@@ -242,11 +242,31 @@ class ResultWorkflow:
             elif kind == "figure":
                 if key not in project.views.get("figures", {}):
                     raise ValueError("图形不存在或已失效。")
+                from scMM.util.lipid_annotation import check_candidate_figure
+
+                from .result_catalog import project_result_identities, rebind_figure_identity
                 from .web_analysis import stored_figure
 
-                return json.dumps(
-                    stored_figure(project.views["figures"][key]), ensure_ascii=False
-                ).encode("utf-8"), "application/json"
+                figure = stored_figure(project.views["figures"][key])
+                meta = figure.get("layout", {}).get("meta") or {}
+                if project.workspace.data is not None:
+                    check_candidate_figure(project.workspace.require_data(), meta)
+                    rebind_figure_identity(
+                        figure,
+                        project.workspace,
+                        kind=key,
+                        identities=project_result_identities(project),
+                    )
+                    if (
+                        meta.get("time_result_valid") is False
+                        or meta.get("result_identity_valid") is False
+                        or (
+                            "dataset_token" in meta
+                            and meta.get("dataset_token") != list(project.workspace.token)
+                        )
+                    ):
+                        raise ValueError("图形与当前工作区状态不一致，请重新绘图。")
+                return json.dumps(figure, ensure_ascii=False).encode("utf-8"), "application/json"
             else:
                 raise ValueError("不支持的下载类型。")
             return frame.to_csv(index=True).encode("utf-8"), "text/csv; charset=utf-8"

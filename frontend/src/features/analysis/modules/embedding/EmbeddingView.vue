@@ -5,6 +5,7 @@ import { useAnalysisContext } from '../../composables/useAnalysisContext'
 import PlotView from '../../../../components/PlotView.vue'
 import PlotColorOptions from '../../../../components/PlotColorOptions.vue'
 import PlotScope from '../../components/PlotScope.vue'
+import VisualDiagnostics from './VisualDiagnostics.vue'
 defineProps<{ panel: string }>()
 const {
   projection,
@@ -160,6 +161,7 @@ const scopeEdited = computed(() => {
       :name="embedding"
       view-key="analysis.embedding_plot"
     />
+    <VisualDiagnostics :panel="panel" :embedding="embedding" />
     <details class="embedding-variance">
       <summary>主成分解释率</summary>
       <table v-if="info?.embedding_variance?.[embedding]?.length">

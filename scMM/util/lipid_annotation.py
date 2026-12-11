@@ -263,17 +263,37 @@ def version_valid(data, version):
         return False
 
 
+def check_candidate_figure(data, metadata):
+    version_id = metadata.get("candidate_annotation_version")
+    parameters = metadata.get("parameters")
+    if not version_id and not (
+        isinstance(parameters, dict) and parameters.get("entity") == "candidate"
+    ):
+        return
+    store = annotation_store(data)
+    version = next((item for item in store["versions"] if item["id"] == store["active"]), None)
+    if (
+        not version_id
+        or version is None
+        or version["id"] != version_id
+        or not version_valid(data, version)
+    ):
+        raise ValueError("候选图的激活注释版本已失效，请重新绘图。")
+
+
+LIPID_CLASS_FIELDS = {"category": "CATEGORY", "main_class": "MAIN_CLASS", "sub_class": "SUB_CLASS"}
+
+
 def filtered_candidates(version, filters):
     rows = version["candidates"]
     query = filters.get("query", "").casefold()
-    fields = {"category": "CATEGORY", "main_class": "MAIN_CLASS", "sub_class": "SUB_CLASS"}
     rows = [
         row
         for row in rows
         if (not query or query in " ".join(str(v) for v in row.values()).casefold())
         and all(
             not filters.get(key) or filters[key].casefold() in class_values_for_filter(row, field)
-            for key, field in fields.items()
+            for key, field in LIPID_CLASS_FIELDS.items()
         )
     ]
     if filters.get("candidates") == "top":

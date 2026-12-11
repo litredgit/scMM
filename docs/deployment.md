@@ -235,9 +235,19 @@ Windows 完整安装和后台任务未验收，当前项目网页使用 Linux；
 
 ### 启用插件
 
-`enabled_plugins` 默认为 `[]`。相关网络、监督与 SHAP、伪时间与趋势随 scMM 提供，可分别用 `network`、`supervised`、`time` 启用。
+`enabled_plugins` 默认为 `[]`。相关网络（含 WGCNA）、监督与 SHAP、伪时间与趋势及 Pertpy 随 scMM 提供，
+可分别用 `network`、`supervised`、`time`、`pertpy` 启用。
 例如在对应服务器资源配置中添加 `"enabled_plugins": ["network", "time"]` 即可在重启后使用这两组功能。
-已有项目的数据、有效报告与图仍可读取和下载。监督与 SHAP 使用 `supervised` 依赖组，Palantir 使用 `plot` 依赖组。
+
+WGCNA 的 `dynamictreecut` 依赖随锁文件的 `wgcna` extra 安装。
+已有项目的数据、有效报告与图仍可读取和下载。监督与 SHAP 使用 `supervised` 依赖组，Palantir 使用 `plot` 依赖组，ComBat 批次校正的 Scanpy 随 `web` 依赖组安装。
+Pertpy 使用独立 Python 3.13，在服务账号下预备运行环境后启用。网页任务只使用已缓存依赖。
+需要 scCODA 时同时准备 CPU JAX 版本。
+
+```sh
+UV_TORCH_BACKEND=cpu uv run --no-project --python 3.13 --with 'pertpy==1.5.1' python -c 'import pertpy'
+UV_TORCH_BACKEND=cpu JAX_PLATFORMS=cpu uv run --no-project --python 3.13 --with 'pertpy[jax]==1.5.1' python -c 'import jax, pertpy'
+```
 
 需要自定义主体方法时，先将审阅过的插件安装到该服务的 Python 环境，再把包声明的入口 ID 加入同一列表。
 由环境管理脚本更新时，在服务器配置旁放置该环境的插件清单。配置为 `dev.json` 时清单为 `dev.plugins.json`，生产配置同理。清单示例中的文件名和摘要须替换为实际审核的 wheel。

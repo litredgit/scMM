@@ -23,6 +23,7 @@ export function useRawSpectra(options: Options) {
     mzMax = ref(1000),
     refs = ref(''),
     ppm = ref(10),
+    eicMethod = ref('configured'),
     fast = ref(true),
     normalize = ref(false),
     bins = ref(20000)
@@ -123,6 +124,7 @@ export function useRawSpectra(options: Options) {
         .filter(Boolean)
         .map(Number),
       ppm: ppm.value,
+      eic_method: eicMethod.value,
       mz_range: [mzMin.value, mzMax.value],
       rt_range:
         rtMin.value !== '' && rtMax.value !== ''
@@ -177,6 +179,7 @@ export function useRawSpectra(options: Options) {
     mzMax,
     refs,
     ppm,
+    eicMethod,
     fast,
     normalize,
     bins,

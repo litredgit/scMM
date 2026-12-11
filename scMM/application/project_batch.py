@@ -82,6 +82,8 @@ def preflight(project, storage, *, plugin_registry=None):
             params = replace(params, method_plugins=base.method_plugins)
         if any(getattr(base, key) != getattr(params, key) for key in fields):
             raise ValueError(f"Shared feature parameters differ for {sample['name']}")
+        if samples and params.eic_method != samples[0]["parameters"]["eic_method"]:
+            raise ValueError("同一提取批次的样本须使用相同的 EIC 定量方式。")
         samples.append(
             {
                 **sample,
@@ -641,6 +643,7 @@ def run_batch(path):
                         reference=mz_lists.reference_alignment(params)
                         if target_list or prepared
                         else None,
+                        eic_method=params.eic_method,
                     )
                     if removed:
                         frame = frame.drop(columns=removed)
@@ -652,6 +655,7 @@ def run_batch(path):
                         "rt_range",
                         "frame_range",
                         "ppm_tol",
+                        "eic_method",
                         "resolution",
                         "resample_points_per_fwhm",
                         "ms_peak_snr_threshold",
@@ -675,6 +679,7 @@ def run_batch(path):
                     del exp, frame, obs
                 check_inputs(None if request["feature_strategy"] == "shared" else sample)
                 obj.file_meta.update(
+                    eic_method=params.eic_method,
                     name=sample["name"],
                     source_file=sample["path"],
                     peak_algorithm="valley_centroid_v1",
@@ -761,10 +766,17 @@ def reviewed_dataset(path, selected_ids):
         or set(selected_ids) - rows.keys()
     ):
         raise ValueError("Select successful samples exactly once")
+    request = json.loads((path.parent / "request.json").read_text(encoding="utf-8"))
+    methods = {
+        item["parameters"].get("eic_method", ProcessingParameters.eic_method)
+        for item in request["samples"]
+        if item["id"] in selected_ids
+    }
+    if len(methods) > 1:
+        raise ValueError("纳入同一数据集的样本须使用相同的 EIC 定量方式。")
     objects = [
         CyESIData.read_h5ad(child_path(path.parent, rows[key]["output"])) for key in selected_ids
     ]
-    request = json.loads((path.parent / "request.json").read_text(encoding="utf-8"))
     ppm = request["feature_merge_ppm"] if request["feature_strategy"] == "independent" else 0.0
     result = merge_objects(CyESIData, objects, ppm).to_anndata()
     result.uns["project_batch"] = {
