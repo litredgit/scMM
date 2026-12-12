@@ -330,7 +330,7 @@ def test_lightweight_ci_keeps_affected_python_but_no_browser_or_package():
 
 
 def test_lipid_controller_and_time_adapters_do_not_select_unrelated_features():
-    assert plan("frontend/src/features/preprocess/useLipidRules.ts")["selected"] == [
+    assert plan("frontend/src/features/annotation/useLipidRules.ts")["selected"] == [
         "browser-lipids"
     ]
     selected = plan("scMM/application/time_inputs.py")
