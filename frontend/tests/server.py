@@ -120,7 +120,11 @@ def main():
         merge_left = AnnData(
             np.array([[1.123456789012345, 2.0], [3.0, 4.0]]),
             obs=pd.DataFrame(
-                {"sample": ["left", "left"], "group": ["A", "A"], "time": [0.0, 1.0]},
+                {
+                    "sample": ["left-" + "A" * 40 + "1", "left-" + "A" * 40 + "2"],
+                    "group": ["A", "A"],
+                    "time": [0.0, 1.0],
+                },
                 index=["c0", "c1"],
             ),
             var=pd.DataFrame({"mz": [100.0, 200.0]}, index=["f0", "f1"]),

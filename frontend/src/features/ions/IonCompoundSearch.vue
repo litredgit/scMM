@@ -130,34 +130,38 @@ watch(columnNames, () => {
 <template>
   <div v-if="info?.initialized" class="card">
     <h3>本地化合物库 · 峰质量或组中性质量</h3>
-    <label
-      >目标<select v-model="compoundTarget">
-        <option value="features">测量峰 m/z</option>
-        <option value="group">已审阅离子组中性质量与已有分子式</option>
-      </select></label
-    >
-    <label v-if="compoundTarget === 'group'"
+    <div class="field-grid">
+      <label
+        >目标<select v-model="compoundTarget">
+          <option value="features">测量峰 m/z</option>
+          <option value="group">已审阅离子组中性质量与已有分子式</option>
+        </select></label
+      >
+      <label
+        >质量容差（ppm）<input v-model.number="ppm" type="number" step="any" min="0.001"
+      /></label>
+      <label>数据库命名空间<input v-model="namespace" /></label>
+      <label
+        >化合物库文件（JSON / CSV / TSV / SDF）<input
+          type="file"
+          accept=".json,.csv,.tsv,.sdf"
+          @change="fileText($event)"
+      /></label>
+      <label
+        >库内容格式<select v-model="databaseFormat">
+          <option value="json">JSON</option>
+          <option value="csv">CSV</option>
+          <option value="tsv">TSV</option>
+          <option value="sdf">SDF</option>
+        </select></label
+      >
+    </div>
+    <label v-if="compoundTarget === 'group'" class="field"
       >已有分子式目标 JSON<textarea v-model="compoundFormulas" rows="2" />
     </label>
     <label
-      >质量容差（ppm）<input v-model.number="ppm" type="number" step="any" min="0.001"
-    /></label>
-    <label>数据库命名空间<input v-model="namespace" /></label
-    ><label
-      >化合物库文件（JSON / CSV / TSV / SDF）<input
-        type="file"
-        accept=".json,.csv,.tsv,.sdf"
-        @change="fileText($event)"
-    /></label>
-    <label
-      >库内容格式<select v-model="databaseFormat">
-        <option value="json">JSON</option>
-        <option value="csv">CSV</option>
-        <option value="tsv">TSV</option>
-        <option value="sdf">SDF</option>
-      </select></label
-    >
-    <label title="record_id/name/formula/exact_mass：formula 与 exact_mass 至少提供一个"
+      class="field"
+      title="record_id/name/formula/exact_mass：formula 与 exact_mass 至少提供一个"
       >候选库内容<textarea
         v-model="database"
         aria-label="候选库内容"
@@ -174,25 +178,27 @@ watch(columnNames, () => {
         </select>
       </label>
     </div>
-    <button
-      class="primary"
-      :disabled="store.busy || !root || !database || (compoundTarget === 'group' && !version)"
-      @click="safely(annotate)"
-    >
-      搜索质量与已有公式候选
-    </button>
-    <label
-      >注释版本<select v-model="annotation">
-        <option v-for="key in localVersions" :key="key">{{ key }}</option>
-      </select></label
-    >
-    <button
-      class="download"
-      :disabled="store.busy || !annotation"
-      @click="download('annotation', annotation)"
-    >
-      下载完整候选
-    </button>
+    <div class="actions">
+      <button
+        class="primary"
+        :disabled="store.busy || !root || !database || (compoundTarget === 'group' && !version)"
+        @click="safely(annotate)"
+      >
+        搜索质量与已有公式候选
+      </button>
+      <label class="inline-field"
+        >注释版本<select v-model="annotation">
+          <option v-for="key in localVersions" :key="key">{{ key }}</option>
+        </select></label
+      >
+      <button
+        class="download"
+        :disabled="store.busy || !annotation"
+        @click="download('annotation', annotation)"
+      >
+        下载完整候选
+      </button>
+    </div>
     <div v-if="table && tableKind === 'candidates'" class="actions">
       <span>
         {{

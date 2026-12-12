@@ -80,14 +80,16 @@ function move(index: number, step: number) {
         <button type="button" @click="update({ groups: null })">全部组别</button
         ><button type="button" @click="update({ groups: [] })">清空组别</button>
       </div>
-      <label v-for="name in groupOptions" :key="name" class="inline-check"
-        ><input
-          type="checkbox"
-          :aria-label="`作图组别 ${name}`"
-          :checked="modelValue.groups === null || modelValue.groups.includes(name)"
-          @change="toggle('groups', name, groupOptions)"
-        />{{ name }}</label
-      >
+      <div class="scope-check-grid">
+        <label v-for="name in groupOptions" :key="name" class="inline-check"
+          ><input
+            type="checkbox"
+            :aria-label="`作图组别 ${name}`"
+            :checked="modelValue.groups === null || modelValue.groups.includes(name)"
+            @change="toggle('groups', name, groupOptions)"
+          />{{ name }}</label
+        >
+      </div>
     </details>
     <details>
       <summary>
@@ -97,14 +99,16 @@ function move(index: number, step: number) {
         <button type="button" @click="update({ samples: null })">全部样本</button
         ><button type="button" @click="update({ samples: [] })">清空样本</button>
       </div>
-      <label v-for="name in sampleOptions" :key="name" class="inline-check"
-        ><input
-          type="checkbox"
-          :aria-label="`作图样本 ${name}`"
-          :checked="chosenSamples.includes(name)"
-          @change="toggle('samples', name, sampleOptions)"
-        />{{ name }}</label
-      >
+      <div class="scope-check-grid">
+        <label v-for="name in sampleOptions" :key="name" class="inline-check"
+          ><input
+            type="checkbox"
+            :aria-label="`作图样本 ${name}`"
+            :checked="chosenSamples.includes(name)"
+            @change="toggle('samples', name, sampleOptions)"
+          />{{ name }}</label
+        >
+      </div>
       <ol v-if="ordered && chosenSamples.length">
         <li v-for="(name, i) in chosenSamples" :key="name">
           {{ name }}
@@ -146,5 +150,13 @@ function move(index: number, step: number) {
 }
 .plot-scope li {
   margin: 6px 0;
+}
+.scope-check-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 4px 10px;
+  max-height: 150px;
+  overflow-y: auto;
+  margin-top: 6px;
 }
 </style>

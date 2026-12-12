@@ -265,59 +265,34 @@ async function showShap(kind: string) {
           PLS-DA 用训练集分组折外分数拟合校准器，留出集用于评价校准效果。
         </p>
         <div class="actions diagnostic-controls">
-          <button
-            class="preview"
-            v-if="has('supervised')"
-            :disabled="store.busy"
-            @click="loadResult('supervised')"
-          >
+          <button v-if="has('supervised')" :disabled="store.busy" @click="loadResult('supervised')">
             读取监督诊断
           </button>
           <p v-else class="state-note">尚无有效监督结果，请新建训练；修改依赖后需重新训练。</p>
-          <label v-if="has('supervised')" class="field"
-            >诊断图<select aria-label="监督诊断图" v-model="diagnostic">
-              <option value="roc">ROC 曲线</option>
-              <option value="pr">精确率–召回率</option>
-              <option value="calibration">校准曲线</option>
-              <option value="confusion">混淆矩阵</option>
-            </select></label
-          >
         </div>
-        <div class="actions">
-          <button
-            class="preview"
-            v-if="has('supervised') && diagnostic === 'confusion'"
-            :disabled="store.busy"
-            @click="showConfusion(true)"
-          >
-            显示按真实类别归一的混淆矩阵
-          </button>
-          <button
-            class="preview"
-            v-if="has('supervised') && diagnostic === 'confusion'"
-            :disabled="store.busy"
-            @click="showConfusion(false)"
-          >
-            显示计数混淆矩阵
-          </button>
-          <button
-            v-for="kind in ['roc', 'pr', 'calibration', 'confusion'] as const"
-            :key="kind"
-            class="preview"
-            v-show="has('supervised') && !figures[kind]"
-            :disabled="store.busy"
-            @click="showDiagnostic(kind)"
-          >
-            显示
-            {{
-              {
-                roc: 'ROC 曲线',
-                pr: '精确率–召回率',
-                calibration: '校准曲线',
-                confusion: '混淆矩阵',
-              }[kind]
-            }}
-          </button>
+        <div v-if="has('supervised')" class="actions">
+          <div class="segmented-group" role="group" aria-label="监督诊断图">
+            <button
+              v-for="kind in ['roc', 'pr', 'calibration', 'confusion'] as const"
+              :key="kind"
+              :aria-pressed="diagnostic === kind"
+              :disabled="store.busy"
+              @click="((diagnostic = kind), !figures[kind] && showDiagnostic(kind))"
+            >
+              {{
+                {
+                  roc: 'ROC 曲线',
+                  pr: '精确率–召回率',
+                  calibration: '校准曲线',
+                  confusion: '混淆矩阵',
+                }[kind]
+              }}
+            </button>
+          </div>
+          <template v-if="diagnostic === 'confusion'">
+            <button :disabled="store.busy" @click="showConfusion(true)">按真实类别归一</button>
+            <button :disabled="store.busy" @click="showConfusion(false)">计数矩阵</button>
+          </template>
         </div>
         <PlotView
           v-if="figures[diagnostic] && tab === 'supervised'"
@@ -354,7 +329,6 @@ async function showShap(kind: string) {
           </div>
           <div class="actions">
             <button
-              class="preview"
               :disabled="
                 store.busy ||
                 !info?.live_results.includes('supervised') ||
@@ -367,7 +341,6 @@ async function showShap(kind: string) {
               查看拟合特征参数
             </button>
             <button
-              class="preview"
               :disabled="
                 store.busy ||
                 !info?.live_results.includes('supervised') ||
@@ -385,15 +358,15 @@ async function showShap(kind: string) {
               运行分组 PLS-DA 置换
             </button>
             <button
-              class="preview"
-              :disabled="store.busy || !info?.figures.includes('model_effects')"
+              v-if="info?.figures.includes('model_effects')"
+              :disabled="store.busy"
               @click="modelDiagnostic('model_effects', true)"
             >
               读取已保存特征参数
             </button>
             <button
-              class="preview"
-              :disabled="store.busy || !info?.figures.includes('pls_permutation')"
+              v-if="info?.figures.includes('pls_permutation')"
+              :disabled="store.busy"
               @click="modelDiagnostic('pls_permutation', true)"
             >
               读取已保存置换图
@@ -428,43 +401,8 @@ async function showShap(kind: string) {
               type="number"
               min="1"
               max="1000"
-              :disabled="store.busy"
-          /></label>
-        </div>
-        <div class="actions">
-          <button
-            class="primary"
-            :disabled="store.busy || !info?.live_results.includes('supervised')"
-            @click="execute('explain_shap', { ...shap, seed: train.random_state })"
-          >
-            解释当前模型（SHAP）</button
-          ><button
-            class="preview"
-            v-if="has('shap')"
-            :disabled="store.busy"
-            @click="loadWithPlot('shap', 'shap_plot')"
-          >
-            读取 SHAP
-          </button>
-        </div>
-        <div class="field-grid">
-          <label
-            >解释类别序号（从 0 开始）<input
-              v-model.number="shapView.class_index"
-              :disabled="store.busy"
-              type="number"
-              min="0" /></label
+              :disabled="store.busy" /></label
           ><label
-            >细胞序号（从 0 开始）<input
-              v-model.number="shapView.cell_index"
-              :disabled="store.busy"
-              type="number"
-              min="0" /></label
-          ><label>依赖图特征编号<input v-model="shapView.feature" :disabled="store.busy" /></label>
-          <label
-            >依赖图着色特征<input v-model="shapView.color_feature" :disabled="store.busy"
-          /></label>
-          <label
             >显示特征数<input
               v-model.number="shapView.top"
               aria-label="SHAP 显示特征数"
@@ -476,6 +414,40 @@ async function showShap(kind: string) {
         </div>
         <div class="actions">
           <button
+            class="primary"
+            :disabled="store.busy || !info?.live_results.includes('supervised')"
+            @click="execute('explain_shap', { ...shap, seed: train.random_state })"
+          >
+            解释当前模型（SHAP）</button
+          ><button
+            v-if="has('shap')"
+            :disabled="store.busy"
+            @click="loadWithPlot('shap', 'shap_plot')"
+          >
+            读取 SHAP
+          </button>
+        </div>
+        <div v-if="has('shap')" class="field-grid">
+          <label
+            >解释类别序号（从 0 开始）<input
+              v-model.number="shapView.class_index"
+              :disabled="store.busy"
+              type="number"
+              min="0" /></label
+          ><label v-if="shapDisplay === 'shap_waterfall'"
+            >细胞序号（从 0 开始）<input
+              v-model.number="shapView.cell_index"
+              :disabled="store.busy"
+              type="number"
+              min="0" /></label
+          ><label v-if="shapDisplay === 'shap_dependence'"
+            >依赖图特征编号<input v-model="shapView.feature" :disabled="store.busy" /></label
+          ><label v-if="shapDisplay === 'shap_dependence'"
+            >依赖图着色特征<input v-model="shapView.color_feature" :disabled="store.busy"
+          /></label>
+        </div>
+        <div v-if="has('shap')" class="segmented-group" role="group" aria-label="SHAP 视图">
+          <button
             v-for="kind in [
               'shap_plot',
               'shap_beeswarm',
@@ -483,8 +455,8 @@ async function showShap(kind: string) {
               'shap_dependence',
             ] as const"
             :key="kind"
-            class="preview"
-            :disabled="store.busy || !has('shap')"
+            :aria-pressed="shapDisplay === kind"
+            :disabled="store.busy"
             @click="showShap(kind)"
           >
             {{
@@ -513,7 +485,7 @@ async function showShap(kind: string) {
         <h3>下载与潜变量</h3>
         <div class="actions">
           <button
-            class="save"
+            class="download"
             :disabled="store.busy || !has('supervised')"
             @click="store.download('supervised', 'scmm-supervised.json')"
           >

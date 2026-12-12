@@ -2,10 +2,11 @@ import { finishExport } from './fixtures'
 import { test, expect, navigate, preprocessingStep, type Page } from './fixtures'
 import { importDataset } from './support/project'
 
-async function module(page: Page, id: string, name: string) {
-  const select = page.getByRole('combobox', { name: '分析功能', exact: true, includeHidden: true })
-  if (await select.isVisible()) await select.selectOption(id)
-  else await page.getByRole('button', { name, exact: true }).click()
+async function module(page: Page, name: string) {
+  await page
+    .getByRole('navigation', { name: '分析功能' })
+    .getByRole('button', { name, exact: true })
+    .click()
 }
 
 test('candidate CSV rechecks the active annotation before download', async ({ page }) => {
@@ -16,7 +17,7 @@ test('candidate CSV rechecks the active annotation before download', async ({ pa
   await page.getByRole('button', { name: '运行注释与同位素标记', exact: true }).click()
   expect((await run).ok()).toBe(true)
   await navigate(page, '/analysis')
-  await module(page, 'exploration', '相关性与集合')
+  await module(page, '相关性与集合')
   const panel = page.locator('.exploration')
   await panel.getByLabel('分析方式').selectOption('set_comparison')
   await panel.getByLabel('集合对象').selectOption('candidate')
@@ -57,7 +58,7 @@ test('candidate CSV rechecks the active annotation before download', async ({ pa
 test('0.4.0 association density, marginals and complete plot data', async ({ page }) => {
   await importDataset(page, '零点四关联图')
   await navigate(page, '/analysis')
-  await module(page, 'exploration', '相关性与集合')
+  await module(page, '相关性与集合')
   const panel = page.locator('.exploration')
   await panel.getByLabel('分析方式').selectOption('association')
   await panel.getByLabel('横轴变量', { exact: true }).selectOption('feature:f0')
@@ -112,8 +113,8 @@ test('target correlations, candidate evidence and manual annotation', async ({ p
   page.on('pageerror', (error) => errors.push(error.message))
   await importDataset(page, '上游增强合成检查')
   await navigate(page, '/analysis')
-  await module(page, 'exploration', '相关性与集合')
-  const panel = page.getByRole('heading', { name: '相关性与集合比较', exact: true }).locator('..')
+  await module(page, '相关性与集合')
+  const panel = page.locator('.exploration')
   await panel.getByLabel('目标变量', { exact: true }).selectOption('feature:f0')
   await panel.getByRole('button', { name: '计算并绘图' }).click()
   await expect(panel.locator('.js-plotly-plot')).toBeVisible()
@@ -127,6 +128,7 @@ test('target correlations, candidate evidence and manual annotation', async ({ p
   await panel.getByRole('button', { name: '计算并绘图' }).click()
   await expect(panel.getByText('所有所选项共有')).toBeVisible()
   await panel.getByLabel('分析方式').selectOption('association')
+  await panel.getByLabel('横轴变量', { exact: true }).selectOption('feature:f0')
   await panel.getByLabel('纵轴变量', { exact: true }).selectOption('feature:f1')
   await panel.getByLabel('相关方法').selectOption('spearman')
   await panel.getByRole('button', { name: '计算并绘图' }).click()

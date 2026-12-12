@@ -565,7 +565,7 @@ function image(format: ImageFormat, signal: AbortSignal) {
         <button @click="spectrumView('y-in')" aria-label="纵轴放大">Y × 2</button>
         <button @click="spectrumView('y-out')" aria-label="纵轴缩小">Y ÷ 2</button>
         <details class="spectrum-label-settings">
-          <summary>峰标签</summary>
+          <summary>峰顶标注</summary>
           <div class="spectrum-label-fields">
             <label class="inline-check"
               ><input

@@ -209,9 +209,7 @@ const violinStale = computed(() => {
                 </select></label
               >
             </div>
-            <button class="primary" :disabled="store.busy" @click="draw('volcano')">
-              更新火山图
-            </button>
+            <button :disabled="store.busy" @click="draw('volcano')">更新火山图</button>
             <label class="inline-check">
               <input v-model="volcano.label_selected" type="checkbox" />标注已选特征
             </label>
@@ -228,16 +226,12 @@ const violinStale = computed(() => {
             {{ volcanoExcluded.missing_effect }} 个，缺少有效 FDR 的有
             {{ volcanoExcluded.missing_fdr }} 个。可在结果表查看这些特征。
           </p>
-          <p class="muted">调整阈值或标签后点击“更新火山图”；仅更新显示，不重新进行检验。</p>
           <FeaturePicker v-model="selectedFeatures" />
           <PlotScope
             v-model="plotScope"
             :observations="info?.observations ?? {}"
             :disabled="store.busy"
           />
-          <p class="muted">
-            小提琴图可筛选展示范围，检验与全局 FDR 沿用原比较；火山图使用完整比较结果。
-          </p>
           <div class="check-list">
             <label
               ><input

@@ -51,10 +51,15 @@ async function move() {
 </script>
 <template>
   <span class="trash-action">
-    <button class="danger" :disabled="store.busy || disabled || !path" @click="inspect">
+    <button
+      v-if="!plan"
+      class="danger"
+      :disabled="store.busy || disabled || !path"
+      @click="inspect"
+    >
       移入回收站
     </button>
-    <span v-if="plan" class="cleanup-review" role="status">
+    <span v-else class="cleanup-review" role="status">
       <span
         >{{ plan.path }} · {{ plan.files }} 文件 · {{ (plan.bytes / 1048576).toFixed(2) }} MiB</span
       >

@@ -100,6 +100,87 @@ button.danger:hover:not(:disabled),
   background: #fbdde3;
   border-color: #be5466;
 }
+button.text-button {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  padding: 2px 6px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--teal);
+  font-size: var(--text-body);
+  text-align: left;
+}
+button.text-button:hover:not(:disabled) {
+  background: var(--surface-active-teal);
+  border-color: var(--border-active-teal);
+}
+button.text-button[aria-pressed='true'] {
+  background: var(--surface-active-teal);
+  border-color: var(--border-active-teal);
+  color: var(--teal);
+  font-weight: 600;
+}
+fieldset {
+  border: 0;
+  border-top: 1px solid var(--border);
+  padding: 10px 0 0;
+  margin: 12px 0;
+  min-width: 0;
+}
+fieldset > legend {
+  padding: 0 8px 0 0;
+  font-weight: 650;
+  color: var(--text);
+}
+.segmented-group {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 3px;
+  border: 1px solid var(--border);
+  border-radius: var(--control-radius);
+  background: var(--panel-soft);
+}
+.segmented-group button {
+  min-height: 28px;
+  padding: 4px 10px;
+  border-color: transparent;
+  background: transparent;
+  font-size: var(--text-body);
+}
+.segmented-group button[aria-pressed='true'],
+.segmented-group button.selected {
+  background: var(--surface);
+  border-color: var(--border-active-teal);
+  color: var(--teal);
+  font-weight: 600;
+  box-shadow: var(--shadow-card);
+}
+.chip-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+.chip-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--panel-soft);
+  font-size: var(--text-small);
+}
+.chip-item button {
+  min-height: 20px;
+  padding: 0 4px;
+  border: 0;
+  background: transparent;
+  font-size: var(--text-small);
+}
 button[aria-pressed='true'] {
   border-color: var(--border-active-teal);
   background: var(--surface-active-teal);
@@ -209,9 +290,29 @@ button[aria-pressed='true'] {
   max-width: 100%;
   min-width: 0;
 }
+.parameter-input {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: nowrap;
+  max-width: 100%;
+}
+.parameter-field .parameter-input input:not([type='checkbox']),
+.parameter-field .parameter-input select {
+  width: min(100%, var(--compact-input, var(--input-width, 160px)));
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+}
 .parameter-field input:not([type='checkbox']),
 .parameter-field select {
-  width: min(100%, var(--input-width, 160px));
+  width: min(100%, var(--compact-input, var(--input-width, 160px)));
+}
+.parameter-section-plain > summary {
+  display: none;
+}
+.range-sep {
+  color: var(--muted);
+  flex: 0 0 auto;
 }
 button.parameter-toggle {
   margin: 2px 0 14px;

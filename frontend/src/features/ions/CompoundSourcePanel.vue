@@ -68,7 +68,7 @@ watch(
 <template>
   <details v-if="sources.length" class="card compound-source">
     <summary>源 L2 离子组与定量映射</summary>
-    <label class="field"
+    <label class="field" style="max-width: 340px"
       >EC 来源
       <select v-model="viewId">
         <option v-for="item in sources" :key="item.id" :value="item.id">

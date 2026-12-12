@@ -67,14 +67,11 @@ const emit = defineEmits<{
         <option value="">全部特征</option>
         <option v-for="(label, key) in labels" :key="key" :value="key">{{ label }}</option>
       </select>
-    </div>
-    <label
-      >排序
       <select v-model="order" aria-label="叠加谱 m/z 排序">
         <option value="intensity">强度降序</option>
         <option value="mz">m/z 升序</option>
       </select>
-    </label>
+    </div>
     <div v-if="ambiguous.length" class="actions">
       <span>选择重叠峰</span>
       <button v-for="hit in ambiguous" :key="hit.mz" @click="emit('choosePeak', hit.mz)">
@@ -102,6 +99,7 @@ const emit = defineEmits<{
             <td>
               <button
                 v-if="row.summed_intensity !== null && row.status !== 'outside'"
+                class="text-button"
                 :title="String(row.mz)"
                 @click="emit('locateMz', row.mz)"
               >
@@ -136,6 +134,9 @@ const emit = defineEmits<{
               >
             </td>
           </tr>
+          <tr v-if="!visible.length">
+            <td :colspan="prepareOnly ? 4 : 5" class="muted">没有符合筛选条件的特征。</td>
+          </tr>
         </tbody>
       </table>
     </div>
@@ -148,7 +149,13 @@ const emit = defineEmits<{
       <button :disabled="(page + 1) * 25 >= visible.length" @click="page++">下一页</button>
     </div>
     <div v-if="!prepareOnly" class="actions">
-      <input v-model="name" maxlength="100" aria-label="保存的 m/z 清单名称" />
+      <input
+        v-model="name"
+        maxlength="100"
+        style="flex: 1 1 160px"
+        placeholder="新清单名称"
+        aria-label="保存的 m/z 清单名称"
+      />
       <button class="save" :disabled="busy || !name.trim()" @click="emit('saveList')">
         保存为清单
       </button>

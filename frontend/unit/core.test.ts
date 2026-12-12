@@ -229,17 +229,21 @@ describe('workbench contracts', () => {
   it('uses the same raw base peak for NL and relative abundance after downsampling', () => {
     const shown = spectrumPresentation(
       {
-        layout: { xaxis: { title: 'm/z' }, meta: { nl_value: 100 } },
+        layout: {
+          xaxis: { title: 'm/z' },
+          meta: { nl_value: 100, annotation_source_identity: 'measured-source' },
+        },
         data: [
           { x: [100, 101, 102], y: [0, 10, 0], mode: 'lines' },
           { x: [100, 101, 102], y: [-1, -1, -1], mode: 'lines' },
         ],
       },
-      { relative: true, labels: false, decimals: 4, threshold: 1, interaction: 'zoom' },
+      { relative: true, labels: true, decimals: 4, threshold: 1, interaction: 'zoom' },
       900,
     )
     expect(shown.data[0]).toMatchObject({ y: [0, 10, 0] })
     expect(shown.layout.annotations).toContainEqual(expect.objectContaining({ text: 'NL: 1.00E2' }))
+    expect(shown.layout.annotations).toContainEqual(expect.objectContaining({ text: '101.0000' }))
   })
 
   it('labels only visible peaks using each MS1 subplot’s axes', () => {

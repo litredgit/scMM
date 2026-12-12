@@ -229,7 +229,7 @@ watch(exportChoices, (choices) => {
     </p>
     <template v-else>
       <div class="module-exchange-tools">
-        <div class="module-source-tabs" role="group" aria-label="数据来源">
+        <div class="module-source-tabs segmented-group" role="group" aria-label="数据来源">
           <button
             type="button"
             :class="{ active: source === 'current' }"
@@ -247,11 +247,11 @@ watch(exportChoices, (choices) => {
             导入外部数据
           </button>
         </div>
-        <div class="module-export">
+        <div v-if="currentAvailable && exportChoices.length" class="module-export">
           <label
             >导出内容<select
               v-model="exportFormat"
-              :disabled="store.busy || !currentAvailable"
+              :disabled="store.busy"
               aria-label="板块导出格式"
             >
               <option v-for="choice in exportChoices" :key="choice.value" :value="choice.value">
@@ -259,13 +259,7 @@ watch(exportChoices, (choices) => {
               </option>
             </select></label
           >
-          <button
-            class="save"
-            :disabled="store.busy || !currentAvailable || !exportChoices.length"
-            @click="download"
-          >
-            导出本板块数据
-          </button>
+          <button class="download" :disabled="store.busy" @click="download">导出本板块数据</button>
         </div>
       </div>
       <div
@@ -336,7 +330,7 @@ watch(exportChoices, (choices) => {
           <div v-if="['matrix_csv', 'feature_csv'].includes(format)" class="actions">
             <button
               type="button"
-              class="save"
+              class="download"
               @click="template(format === 'feature_csv' ? 'features' : 'matrix')"
             >
               下载格式模板
@@ -344,7 +338,7 @@ watch(exportChoices, (choices) => {
             <button
               v-if="format === 'matrix_csv'"
               type="button"
-              class="save"
+              class="download"
               @click="template('observations')"
             >
               下载观测元数据模板

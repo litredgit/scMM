@@ -115,10 +115,8 @@ const resultStates = computed(() => {
           </select></label
         >
       </div>
-      <button class="primary" :disabled="store.busy" @click="saveSettings">应用视图设置</button>
-      <button :disabled="store.busy" @click="reloadAnalysis" class="preview">
-        重新读取分析状态
-      </button>
+      <button :disabled="store.busy" @click="saveSettings">应用视图设置</button>
+      <button :disabled="store.busy" @click="reloadAnalysis">重新读取分析状态</button>
       <p v-if="store.drafts['分析设置']" class="muted" role="status">
         有未应用的视图设置，保存项目时也会纳入。
       </p>

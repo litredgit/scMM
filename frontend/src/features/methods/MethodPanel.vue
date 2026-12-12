@@ -76,8 +76,8 @@ async function run(check = false) {
 
 <template>
   <details v-if="methods.length" class="card">
-    <summary>插件方法</summary>
-    <div class="actions">
+    <summary>插件方法（{{ methods.length }}）</summary>
+    <div class="field-grid">
       <label class="field">
         <FieldLabel name="选择方法" />
         <select v-model="selected" aria-label="选择插件方法" :disabled="store.busy">
@@ -88,7 +88,11 @@ async function run(check = false) {
         </select>
       </label>
       <template v-if="method">
-        <label v-if="kind !== 'annotation'" class="field">
+        <label
+          v-if="kind !== 'annotation'"
+          class="field"
+          :title="embedding ? '已选择输入嵌入时不使用强度层' : ''"
+        >
           <FieldLabel name="输入强度层" />
           <select v-model="layer" aria-label="输入强度层" :disabled="store.busy || !!embedding">
             <option value="">当前 X</option>
@@ -113,14 +117,22 @@ async function run(check = false) {
             <input v-model.trim="outputKey" aria-label="输出名称" :disabled="store.busy" />
           </label>
         </template>
-        <MethodFields
-          v-model="options"
-          :method="method"
-          :observations="Object.keys(info?.observations ?? {})"
-          :disabled="store.busy"
-        />
       </template>
     </div>
+    <MethodFields
+      v-if="method"
+      v-model="options"
+      :method="method"
+      :observations="Object.keys(info?.observations ?? {})"
+      :disabled="store.busy"
+    />
+    <p
+      v-if="method && kind === 'preprocessing' && preview && preview.signature !== signature"
+      class="state-note"
+      role="status"
+    >
+      参数已修改，请重新点击「检查影响」。
+    </p>
     <div v-if="method" class="actions">
       <button
         v-if="kind === 'preprocessing'"
@@ -138,9 +150,13 @@ async function run(check = false) {
           (hasOutputKey && !outputKey)
         "
         :title="
-          kind === 'preprocessing' && preview?.signature !== signature
-            ? '请先检查当前参数的影响'
-            : ''
+          store.busy
+            ? '当前有任务运行'
+            : kind === 'preprocessing' && preview?.signature !== signature
+              ? '请先检查当前参数的影响'
+              : hasOutputKey && !outputKey
+                ? '请填写输出名称'
+                : ''
         "
         @click="run(false)"
       >

@@ -26,11 +26,10 @@ const features = computed({
       />
     </label>
     <button
-      class="preview"
-      :disabled="store.busy"
+      :disabled="store.busy || !selectedFeatures.length"
       @click="options.features = [...selectedFeatures]"
     >
-      使用已选特征
+      使用已选特征（{{ selectedFeatures.length }}）
     </button>
     <p class="muted">
       最多 500 个特征、200 万个输入数值。Pearson 拒绝常量特征；缺失名称回退到 ID。

@@ -133,7 +133,7 @@ async function draw(saved = false) {
             <option v-for="key in observed" :key="key" :value="key">{{ displayName(key) }}</option>
           </select></label
         >
-        <label
+        <label class="inline-check"
           ><input
             type="checkbox"
             aria-label="散点线性回归"
@@ -143,11 +143,7 @@ async function draw(saved = false) {
         >
       </div>
       <div class="actions">
-        <button
-          class="preview"
-          :disabled="store.busy || featureOffset === 0"
-          @click="pageFeatures(-200)"
-        >
+        <button :disabled="store.busy || featureOffset === 0" @click="pageFeatures(-200)">
           上一页特征
         </button>
         <span
@@ -155,7 +151,6 @@ async function draw(saved = false) {
           {{ featureTotal }}</span
         >
         <button
-          class="preview"
           :disabled="store.busy || featureOffset + featureOptions.length >= featureTotal"
           @click="pageFeatures(200)"
         >
@@ -171,26 +166,30 @@ async function draw(saved = false) {
             !scatter.feature_b ||
             scatter.feature_a === scatter.feature_b
           "
+          :title="
+            !scatter.feature_a || !scatter.feature_b
+              ? '请选择两个特征'
+              : scatter.feature_a === scatter.feature_b
+                ? '横轴与纵轴特征不能相同'
+                : ''
+          "
           @click="draw()"
         >
           绘制双特征散点
         </button>
         <button
           v-if="info?.figures.includes('feature_scatter')"
-          class="preview"
           :disabled="store.busy"
           @click="draw(true)"
         >
           读取已保存散点
         </button>
       </div>
-      <p class="muted">
-        编辑草稿不重画。图形和完整数据随主动保存保留；常量或非有限数值的处理见图形说明及导出表。
-      </p>
     </CalculationPanel>
     <section class="analysis-visualization">
-      <h3>图形与说明</h3>
-      <p v-if="edited">参数已编辑，点击“绘制双特征散点”更新图形。</p>
+      <p v-if="edited" class="state-note" role="status">
+        参数已编辑，点击“绘制双特征散点”更新图形。
+      </p>
       <div v-if="fit" aria-label="散点回归摘要">
         <p>
           回归状态：{{ states[String(fit.status)] ?? fit.status }}；有限细胞数：{{ fit.n_cells }}

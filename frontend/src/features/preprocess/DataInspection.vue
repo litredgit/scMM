@@ -247,9 +247,11 @@ async function save() {
               </tbody>
             </table>
           </div>
-          <button class="primary" :disabled="store.busy || !rows.length" @click="save">
-            应用元数据
-          </button>
+          <div class="actions">
+            <button class="primary" :disabled="store.busy || !rows.length" @click="save">
+              应用元数据
+            </button>
+          </div>
         </section>
         <details class="card">
           <summary>元数据修改记录</summary>
@@ -331,10 +333,11 @@ async function save() {
         <SelectionLabels v-if="data.observations" />
         <section class="card">
           <h2>定量矩阵预览 · 只读</h2>
-          <p>
+          <p class="muted">
             随机抽取最多 10 个观测，特征按{{
               data.preview_basis === 'absolute_total' ? '当前值绝对值总和' : '总强度'
-            }}选取前 10 项。完整矩阵可在结果页下载。
+            }}选取前 10 项（共 {{ data.observations }} ×
+            {{ data.features }}）。完整矩阵可在结果页下载。
           </p>
           <div class="table-scroll">
             <table>
@@ -356,7 +359,6 @@ async function save() {
           </div>
         </section>
       </template>
-      <RouterLink v-else class="button primary" to="/data-editor">编辑元数据与纳入范围</RouterLink>
     </template>
     <p v-else>请先选择数据来源。</p>
   </section>

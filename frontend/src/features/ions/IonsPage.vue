@@ -224,31 +224,33 @@ function label(view: IonView) {
           </p>
           <details>
             <summary>源 L2 可量化子集与导出</summary>
-            <label
-              >来源视图<select v-model="availabilityView">
-                <option value="">请选择</option>
-                <option
-                  v-for="view in info.views.filter((row) => row.level === 'L2')"
-                  :key="view.id"
-                  :value="view.id"
-                >
-                  {{ label(view) }}
-                </option>
-              </select></label
-            >
-            <label
-              >固定轴<select v-model="availabilityAxis">
-                <option value="cells">固定细胞，选择共同可量化变量</option>
-                <option value="variables">固定变量，选择共同可量化细胞</option>
-              </select></label
-            >
-            <label
-              >{{
-                availabilityAxis === 'cells'
-                  ? '细胞编号（留空使用全部细胞）'
-                  : '变量编号（留空使用全部变量）'
-              }}<textarea v-model="availabilityIds" />
-            </label>
+            <div class="field-grid">
+              <label
+                >来源视图<select v-model="availabilityView">
+                  <option value="">请选择</option>
+                  <option
+                    v-for="view in info.views.filter((row) => row.level === 'L2')"
+                    :key="view.id"
+                    :value="view.id"
+                  >
+                    {{ label(view) }}
+                  </option>
+                </select></label
+              >
+              <label
+                >固定轴<select v-model="availabilityAxis">
+                  <option value="cells">固定细胞，选择共同可量化变量</option>
+                  <option value="variables">固定变量，选择共同可量化细胞</option>
+                </select></label
+              >
+              <label
+                >{{
+                  availabilityAxis === 'cells'
+                    ? '细胞编号（留空使用全部细胞）'
+                    : '变量编号（留空使用全部变量）'
+                }}<textarea v-model="availabilityIds" />
+              </label>
+            </div>
             <div class="actions">
               <button
                 class="preview"
@@ -275,58 +277,66 @@ function label(view: IonView) {
             <pre v-if="availability">{{ JSON.stringify(availability, null, 2) }}</pre>
           </details>
         </div>
-        <div class="card">
+        <details class="card">
+          <summary>高级：EC 合并、分析敏感性与重复汇总</summary>
           <details>
             <summary>EC 来源显式合并</summary>
-            <label
-              >来源视图（多选）<select v-model="mergeViews" multiple>
-                <option
-                  v-for="view in info.views.filter((row) => row.level === 'L2')"
-                  :key="view.id"
-                  :value="view.id"
-                >
-                  {{ label(view) }}
-                </option>
-              </select></label
-            ><label title="source_id/ec_id/target_ec_id/response_comparable/reason"
-              >对应与定量可比性映射 JSON<textarea v-model="mergeAlignments" rows="4" />
-            </label>
-            <p class="muted">
-              未映射 EC
-              保持独立，跨来源不可量化记为缺测。同质量或同名称不自动对齐；不同定量离子需校准模型，当前拒绝合并。
-            </p>
-            <button
-              class="primary"
-              :disabled="store.busy || mergeViews.length < 2"
-              @click="safely(mergeCompounds)"
-            >
-              建立合并来源 L2
-            </button>
+            <div class="field-grid">
+              <label
+                >来源视图（多选）<select v-model="mergeViews" multiple>
+                  <option
+                    v-for="view in info.views.filter((row) => row.level === 'L2')"
+                    :key="view.id"
+                    :value="view.id"
+                  >
+                    {{ label(view) }}
+                  </option>
+                </select></label
+              ><label title="source_id/ec_id/target_ec_id/response_comparable/reason"
+                >对应与定量可比性映射 JSON<textarea v-model="mergeAlignments" rows="4" />
+              </label>
+            </div>
+            <div class="actions">
+              <button
+                class="primary"
+                :disabled="store.busy || mergeViews.length < 2"
+                @click="safely(mergeCompounds)"
+              >
+                建立合并来源 L2
+              </button>
+            </div>
           </details>
-          <h2>分析敏感性与重复汇总</h2>
-          <label>参与比较的分析分支（编号，逗号分隔）<textarea v-model="comparison" /></label
-          ><label
-            >归一化基准<select v-model="comparisonMode">
-              <option value="independent">各视图独立</option>
-              <option value="shared">已应用同一分母</option>
-            </select></label
-          >
-          <label v-if="comparisonMode === 'shared'"
-            >逐细胞归一化分母 JSON<textarea v-model="sharedFactors" /><button
-              class="primary"
-              :disabled="store.busy"
-              @click="
-                safely(() =>
-                  command('shared-normalization', { factors: JSON.parse(sharedFactors) }),
-                )
-              "
+          <h3>分析敏感性与重复汇总</h3>
+          <div class="field-grid">
+            <label>参与比较的分析分支（编号，逗号分隔）<textarea v-model="comparison" /></label
+            ><label
+              >归一化基准<select v-model="comparisonMode">
+                <option value="independent">各视图独立</option>
+                <option value="shared">已应用同一分母</option>
+              </select></label
             >
-              将分母应用到当前分支
-            </button></label
+          </div>
+          <label v-if="comparisonMode === 'shared'"
+            >逐细胞归一化分母 JSON<textarea v-model="sharedFactors" />
+            <div class="actions">
+              <button
+                class="primary"
+                :disabled="store.busy"
+                @click="
+                  safely(() =>
+                    command('shared-normalization', { factors: JSON.parse(sharedFactors) }),
+                  )
+                "
+              >
+                将分母应用到当前分支
+              </button>
+            </div></label
           >
-          <button class="preview" :disabled="store.busy" @click="safely(compare)">
-            比较已有结果
-          </button>
+          <div class="actions">
+            <button class="preview" :disabled="store.busy" @click="safely(compare)">
+              比较已有结果
+            </button>
+          </div>
           <details v-if="compareResult">
             <summary>原始比较结果 JSON</summary>
             <pre>{{ JSON.stringify(compareResult, null, 2) }}</pre>
@@ -350,20 +360,22 @@ function label(view: IonView) {
               </select>
             </label>
           </div>
-          <button
-            class="download"
-            :disabled="store.busy || !replicateKey.trim() || !store.project?.dataset?.cells"
-            @click="safely(replicates)"
-          >
-            下载重复汇总 CSV
-          </button>
+          <div class="actions">
+            <button
+              class="download"
+              :disabled="store.busy || !replicateKey.trim() || !store.project?.dataset?.cells"
+              @click="safely(replicates)"
+            >
+              下载重复汇总 CSV
+            </button>
+          </div>
           <p class="muted">
             现有差异检验以细胞为单位，细胞数不等于独立生物重复数。汇总导出不执行重复水平统计推断。
           </p>
-        </div>
+        </details>
       </template>
-      <div class="card">
-        <h2>完整项目与来源导入</h2>
+      <details class="card">
+        <summary>完整离子项目与来源导入导出</summary>
         <div class="actions">
           <button
             class="download"
@@ -373,17 +385,22 @@ function label(view: IonView) {
             下载完整离子项目包
           </button>
         </div>
-        <p class="muted">
-          完整包包含来源、分支、映射及托管证据，不含可执行模型或原始谱。完整包导入需空项目；源 L2
-          可单独导入，不伪造测量根。
-        </p>
-        <label
-          >导入类型<select v-model="importKind">
-            <option value="source_l2">源 L2 H5AD</option>
-            <option value="bundle">完整离子项目 ZIP</option></select
-          ><input type="file" accept=".h5ad,.zip" :disabled="store.busy" @change="importFile"
-        /></label>
-      </div>
+        <div class="field-grid">
+          <label
+            >导入类型<select v-model="importKind">
+              <option value="source_l2">源 L2 H5AD</option>
+              <option value="bundle">完整离子项目 ZIP</option>
+            </select></label
+          >
+          <label
+            >选择导入文件<input
+              type="file"
+              accept=".h5ad,.zip"
+              :disabled="store.busy"
+              @change="importFile"
+          /></label>
+        </div>
+      </details>
     </template>
   </section>
 </template>

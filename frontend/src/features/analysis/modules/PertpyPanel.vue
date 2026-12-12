@@ -180,18 +180,14 @@ const draw = (saved = false) =>
         >
           计算并绘制扰动结果
         </button>
-        <button
-          class="preview"
-          :disabled="store.busy || !info?.figures.includes('pertpy')"
-          :title="!info?.figures.includes('pertpy') ? '当前尚无已保存的扰动图' : ''"
-          @click="draw(true)"
-        >
+        <button v-if="info?.figures.includes('pertpy')" :disabled="store.busy" @click="draw(true)">
           读取已保存扰动图
         </button>
       </div>
     </CalculationPanel>
     <div class="analysis-visualization">
       <PlotView v-if="figure" :figure="figure" name="pertpy" />
+      <p v-else class="empty-state muted">配置条件与对照组后点击「计算并绘制扰动结果」。</p>
     </div>
   </div>
 </template>

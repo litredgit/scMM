@@ -266,7 +266,7 @@ test('a parameter read retried after page resume preserves edits made while its 
     release()
     await renderAfter(page, await response)
     await expect(page.getByLabel('cell_min_signal', { exact: true })).toHaveValue('42')
-    await expect(page.getByLabel('参数生效状态')).toContainText('与所选范围的生效配置不同')
+    await expect(page.getByLabel('参数生效状态')).toContainText('未应用草稿')
     await expect(page.getByRole('alert')).toHaveCount(0)
   } finally {
     release()
@@ -351,38 +351,61 @@ for (const lateFailure of [false, true]) {
     const pending = new Promise<void>((resolve) => {
       entered = resolve
     })
+    let reads = 0
+    let finishFirst!: () => void
+    const firstSettled = new Promise<void>((resolve) => {
+      finishFirst = resolve
+    })
     await page.route('**/workspace/extraction/signal', async (route) => {
+      if (++reads > 1) {
+        await route.fulfill({
+          json: {
+            value: {
+              figure: {
+                data: [{ type: 'scatter', x: [0], y: [2] }],
+                layout: { title: { text: 'NEW_SIGNAL' } },
+              },
+            },
+          },
+        })
+        return
+      }
       const response = await page.request.get('/api/v1/workspace', {
         headers: route.request().headers(),
       })
       const workspace = await response.json()
       entered()
       await held
-      await route.fulfill(
-        lateFailure
-          ? { status: 400, json: { error: { message: '旧审核信号错误' } } }
-          : {
-              json: {
-                workspace,
-                value: {
-                  figure: {
-                    data: [{ type: 'scatter', x: [0], y: [1], name: 'OLD_SIGNAL' }],
-                    layout: {},
+      await route
+        .fulfill(
+          lateFailure
+            ? { status: 400, json: { error: { message: '旧审核信号错误' } } }
+            : {
+                json: {
+                  workspace,
+                  value: {
+                    figure: {
+                      data: [{ type: 'scatter', x: [0], y: [1], name: 'OLD_SIGNAL' }],
+                      layout: {},
+                    },
                   },
                 },
               },
-            },
-      )
+        )
+        .catch(() => {})
+      finishFirst()
     })
     try {
       await page.getByRole('button', { name: '查看信号', exact: true }).click()
       await pending
       await navigate(page, '/samples')
       await navigate(page, '/extraction')
-      const response = page.waitForResponse((r) => r.url().endsWith('/extraction/signal'))
+      const graph = page.locator('.review-signal-panel .js-plotly-plot')
+      await expect(graph).toContainText('NEW_SIGNAL')
       release()
-      await renderAfter(page, await response)
-      await expect(page.locator('.plot-shell')).toHaveCount(0)
+      await firstSettled
+      await expect(graph).toContainText('NEW_SIGNAL')
+      await expect(graph).not.toContainText('OLD_SIGNAL')
       await expect(page.getByRole('alert')).toHaveCount(0)
     } finally {
       release()

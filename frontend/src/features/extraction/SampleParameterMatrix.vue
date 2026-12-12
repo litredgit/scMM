@@ -63,11 +63,7 @@ const emit = defineEmits<{
           :disabled="active || busy"
         />
         <div class="actions parameter-editor-actions">
-          <button
-            class="primary"
-            :disabled="active || busy"
-            @click="emit('saveParameters', parameterSample)"
-          >
+          <button :disabled="active || busy" @click="emit('saveParameters', parameterSample)">
             应用当前样本参数
           </button>
           <button
@@ -93,6 +89,13 @@ const emit = defineEmits<{
           >
           <button
             :disabled="active || busy || !copyField || parameterIds.length < 2"
+            :title="
+              parameterIds.length < 2
+                ? '至少需要 2 个样本'
+                : !copyField
+                  ? '请先选择要复制的参数'
+                  : ''
+            "
             @click="emit('copyParameters', parameterSample, copyField)"
           >
             复制该项到全部草稿
@@ -104,7 +107,7 @@ const emit = defineEmits<{
       </div>
     </div>
     <template v-else-if="compareParameters">
-      <label data-scmm-view-state
+      <label data-scmm-view-state style="max-width: 240px"
         >对照参数组<select v-model="comparisonSection" @change="comparisonPage = 0">
           <option v-for="section in parameterSections" :key="section.title">
             {{ section.title }}

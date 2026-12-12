@@ -128,7 +128,11 @@ watch(
           </option>
         </select>
       </label>
-      <button class="primary" :disabled="!sample || store.busy" @click="open">
+      <button
+        :class="{ primary: opened !== sample }"
+        :disabled="!sample || store.busy"
+        @click="open"
+      >
         {{ signalOnly ? '打开样本信号' : '打开原始文件' }}
       </button>
       <details v-if="summary" class="raw-file-details">
@@ -161,6 +165,7 @@ watch(
         <ExtractionMethods
           v-model="parameters"
           :disabled="store.busy || applicationScope === 'sample'"
+          :scope-locked="applicationScope === 'sample'"
           @edited="edited"
         />
         <p v-if="unsupportedParameters" class="alert">
@@ -302,24 +307,15 @@ watch(
         <div class="parameter-state" :class="{ pending: unapplied }" aria-label="参数生效状态">
           <strong>{{
             unapplied
-              ? '未应用草稿 · 与所选范围的生效配置不同'
+              ? '未应用草稿 · 与所选范围配置不同'
               : store.project?.unsaved
-                ? '已应用未保存 · 与所选范围的生效配置一致'
-                : '已保存 · 与所选范围的生效配置一致'
+                ? '已应用未保存'
+                : '已保存'
           }}</strong>
           <p>
-            当前样本使用{{
-              samples.find((s) => s.id === sample)?.parameters ? '样本例外' : '项目默认及自动范围'
-            }}。{{
-              differsFromCurrent
-                ? '表单与当前样本正式提取参数不同；预览使用表单参数。'
-                : '表单与当前样本正式提取参数一致。'
-            }}
+            当前样本：{{ samples.find((s) => s.id === sample)?.parameters ? '样本例外' : '项目默认'
+            }}{{ differsFromCurrent ? ' · 表单已修改，预览将使用表单参数' : '' }}
           </p>
-          <p v-if="applicationScope === 'sample'">
-            样本合并策略、合并容差及自动范围仍为项目级设置。
-          </p>
-          <p>应用后仍需保存项目；已完成的提取结果保持原参数记录。</p>
         </div>
         <div class="actions parameter-apply-actions">
           <label class="application-scope"
@@ -488,7 +484,7 @@ watch(
         <div class="actions raw-signal-actions">
           <button
             v-if="kind !== 'cells'"
-            class="primary"
+            :class="{ primary: opened === sample && !currentPlot }"
             :disabled="opened !== sample || store.busy"
             @click="plot()"
           >
@@ -514,7 +510,7 @@ watch(
             下载完整数据 CSV
           </button>
           <button
-            v-if="kind === 'cells' && (signalOnly || !currentPlot)"
+            v-if="kind === 'cells' && signalOnly"
             class="preview"
             :disabled="opened !== sample || !!job || store.busy"
             @click="startPreview"

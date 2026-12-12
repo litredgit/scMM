@@ -9,6 +9,13 @@ const store = useWorkspace()
 const results = ref<TimeResult[]>([])
 const key = ref('')
 const result = ref<TimeResultView>()
+const tableNames: Record<string, string> = {
+  cells: '细胞轨迹表',
+  windows: '窗口表',
+  features: '特征表',
+  clusters: '趋势簇表',
+  summary: '摘要表',
+}
 const identity = () => [store.current?.workspace_id, store.project?.path, store.current?.revision]
 const listScope = useReadScope(identity, () => void refresh())
 const resultScope = useReadScope(() => [identity(), key.value])
@@ -46,15 +53,15 @@ async function load() {
 <template>
   <details v-if="results.length" class="card">
     <summary>命名时间结果</summary>
-    <label class="field">
-      选择命名时间结果
-      <select v-model="key" aria-label="选择命名时间结果" :disabled="store.busy">
-        <option v-for="entry in results" :key="entry.key" :value="entry.key">
-          {{ entry.key }}
-        </option>
-      </select>
-    </label>
     <div class="actions">
+      <label class="inline-field">
+        选择命名时间结果
+        <select v-model="key" aria-label="选择命名时间结果" :disabled="store.busy">
+          <option v-for="entry in results" :key="entry.key" :value="entry.key">
+            {{ entry.key }}
+          </option>
+        </select>
+      </label>
       <button class="preview" :disabled="store.busy || !key" @click="load">读取时间结果表</button>
       <button
         class="download"
@@ -70,7 +77,7 @@ async function load() {
         <pre>{{ JSON.stringify(result.parameters, null, 2) }}</pre>
       </details>
       <details v-for="(table, name) in result.tables" :key="name">
-        <summary>{{ name }} · 共 {{ table.total }} 行</summary>
+        <summary>{{ tableNames[name] ?? name }} · 共 {{ table.total }} 行</summary>
         <DataTable :table="table" />
       </details>
     </template>

@@ -192,15 +192,26 @@ async function draw() {
         各组使用相同分箱。检出数和总强度基于所选层。
       </p>
       <p v-else class="muted">先聚合同一样本，再按特征计算样本之间的相关系数。</p>
-      <button
-        class="primary"
-        :disabled="
-          store.busy || !groupKey || (kind === 'distribution' && metric === 'variable' && !variable)
-        "
-        @click="draw"
-      >
-        生成 QC 图
-      </button>
+      <div class="actions">
+        <button
+          class="primary"
+          :disabled="
+            store.busy ||
+            !groupKey ||
+            (kind === 'distribution' && metric === 'variable' && !variable)
+          "
+          :title="
+            !groupKey
+              ? '请先选择分组或样本列'
+              : kind === 'distribution' && metric === 'variable' && !variable
+                ? '请选择数值变量'
+                : ''
+          "
+          @click="draw"
+        >
+          生成 QC 图
+        </button>
+      </div>
     </section>
     <section class="card">
       <h2>{{ kind === 'distribution' ? '分布预览' : '样本热图' }}</h2>
@@ -219,6 +230,17 @@ async function draw() {
   margin: 0;
   padding: 0;
   border: 0;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(155px, 1fr));
+}
+@media (min-width: 1440px) {
+  .preprocess-workspace {
+    display: grid;
+    grid-template-columns: minmax(320px, 360px) minmax(0, 1fr);
+    gap: 16px;
+    align-items: start;
+  }
+  .preprocess-workspace > .card {
+    margin: 0;
+  }
 }
 </style>

@@ -137,6 +137,13 @@ watch(
         type="button"
         class="primary"
         :disabled="store.busy || props.active || !edited || (strategy === 'list' && !selected)"
+        :title="
+          !edited
+            ? '当前特征来源已生效'
+            : strategy === 'list' && !selected
+              ? '请先选择 m/z 清单'
+              : ''
+        "
         @click="apply"
       >
         应用特征来源
@@ -144,14 +151,15 @@ watch(
       <button
         v-if="strategy === 'list' && selected"
         type="button"
-        class="preview"
         :disabled="store.busy"
         @click="listPreview ? (listPreview = undefined) : viewList()"
       >
         {{ listPreview ? '收起清单' : '查看清单' }}
       </button>
     </div>
-    <p v-if="edited" class="muted">当前选择待应用。</p>
+    <p v-if="edited" class="state-note" role="status">
+      特征来源已变更，请点击「应用特征来源」生效。
+    </p>
     <p v-if="strategy === 'list' && selected?.origin.adducts?.length" class="muted">
       参考加合物 {{ selected.origin.adducts.join('、') }}
     </p>
@@ -186,7 +194,6 @@ watch(
         <label>清单名称<input v-model="name" maxlength="100" placeholder="默认使用文件名" /></label>
         <button
           type="button"
-          class="save"
           :disabled="store.busy || props.active || !file || file.size > 2_000_000"
           @click="upload"
         >
@@ -208,7 +215,14 @@ watch(
             <option v-for="item in lists" :key="item.id" :value="item.id">{{ item.name }}</option>
           </select>
         </label>
-        <label>表达式<input v-model="combination.expression" maxlength="180" /></label>
+        <label
+          ><FieldLabel
+            name="表达式"
+            text="使用清单字母与逻辑运算符组合，例如 (A OR B) AND NOT C。" /><input
+            v-model="combination.expression"
+            maxlength="180"
+            placeholder="(A OR B) AND NOT C"
+        /></label>
         <label
           >匹配容差（ppm）<input
             v-model.number="combination.ppm"
@@ -221,19 +235,21 @@ watch(
       </fieldset>
       <div class="actions">
         <button
+          type="button"
           :disabled="store.busy || props.active || combination.list_ids.length >= 12"
           @click="combination.list_ids.push('')"
         >
           增加清单输入
         </button>
         <button
+          type="button"
           :disabled="store.busy || props.active || combination.list_ids.length <= 2"
           @click="combination.list_ids.pop()"
         >
           移除末项输入
         </button>
         <button
-          class="save"
+          type="button"
           :disabled="
             store.busy ||
             props.active ||

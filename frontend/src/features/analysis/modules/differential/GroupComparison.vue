@@ -132,8 +132,9 @@ async function draw(saved = false) {
         绘制分组比较
       </button>
       <button
+        v-if="info?.figures.includes('group_comparison')"
         class="preview"
-        :disabled="store.busy || !info?.figures.includes('group_comparison')"
+        :disabled="store.busy"
         @click="draw(true)"
       >
         读取已保存比较

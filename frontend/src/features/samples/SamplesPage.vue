@@ -285,8 +285,13 @@ async function applyMapping() {
         <p>建立样本清单，并标记实验分组、独立生物来源和采集批次。</p>
       </div>
     </div>
-    <section class="card project-info">
-      <h2>项目信息</h2>
+    <details class="card project-info" :open="projectEdited">
+      <summary>
+        <span>项目信息 · {{ store.project.manifest.name }}</span>
+        <small v-if="store.project.manifest.description" class="muted">
+          {{ store.project.manifest.description }}
+        </small>
+      </summary>
       <form
         class="project-form"
         @submit.prevent="
@@ -321,7 +326,7 @@ async function applyMapping() {
       <p v-if="projectEdited || sampleEdited" class="state-note" role="status">
         未应用草稿：项目信息需点击应用；样本字段离开输入框后自动应用。
       </p>
-    </section>
+    </details>
     <section class="card">
       <div class="section-heading">
         <div>
@@ -446,11 +451,7 @@ async function applyMapping() {
             >（{{ hiddenSelected }} 个不在当前筛选结果中）</span
           ></span
         >
-        <button
-          class="preview"
-          :disabled="store.busy || !visibleSamples.length"
-          @click="selectVisible"
-        >
+        <button :disabled="store.busy || !visibleSamples.length" @click="selectVisible">
           全选当前筛选结果
         </button>
         <button :disabled="store.busy || !selected.length" @click="selected = []">
@@ -605,7 +606,6 @@ async function applyMapping() {
       </button>
     </details>
     <ProcessedMergePanel />
-    <div class="page-note">细胞数不等于生物重复数。同一独立来源的多个样本应填写相同 subject。</div>
   </section>
   <div v-else class="card empty-state">
     <h1>先选择一个项目</h1>

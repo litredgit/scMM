@@ -590,8 +590,9 @@ useViewState('exploration', {
           计算并绘图
         </button>
         <button
+          v-if="info?.figures.includes(kind)"
           class="preview"
-          :disabled="store.busy || !info?.figures.includes(kind)"
+          :disabled="store.busy"
           @click="draw(true)"
         >
           读取已保存图形
@@ -677,8 +678,8 @@ useViewState('exploration', {
 </template>
 
 <style scoped>
-.exploration > .field-grid,
-.exploration > details {
+.exploration :deep(.field-grid),
+.exploration :deep(details) {
   margin-bottom: 10px;
 }
 .sample-sets {

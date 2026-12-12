@@ -154,35 +154,41 @@ defineExpose({ clear })
         label="内部文件"
         text="默认收起当前/历史快照、恢复起点和处理缓存。完整恢复优先打开项目；高级浏览可查看内部文件，但删除仍须通过引用和任务检查。"
     /></label>
-    <div v-if="kind === 'results' && directory?.context?.project_name" class="result-context">
-      <strong>{{ directory.context.project_name }} · {{ directory.context.role }}</strong>
-      <p>{{ directory.context.detail }} {{ directory.context.protection }}</p>
-      <button
-        v-if="purpose !== 'manage' && directory?.context?.project_path"
-        :disabled="disabled"
-        @click="emit('project', directory!.context!.project_path!)"
-      >
-        打开所属项目
-      </button>
-    </div>
-    <div v-if="kind === 'results' && selectedInfo" class="latest-result" role="status">
-      <strong>已选结果：{{ selectedInfo.name }}</strong>
-      <HelpTip
-        :text="`${selectedInfo.detail ?? ''} ${selectedInfo.protection ?? ''}`"
-        label="结果用途"
-      />
-      <p>
-        {{ selectedInfo.role
-        }}{{ selectedInfo.project_name ? ` · ${selectedInfo.project_name}` : '' }} ·
-        {{ date(selectedInfo.modified_at) }}（北京时间）
-      </p>
-      <button
-        v-if="selectedInfo.project_path && purpose !== 'manage'"
-        :disabled="disabled"
-        @click="emit('project', selectedInfo!.project_path!)"
-      >
-        打开完整项目（推荐）
-      </button>
+    <div
+      v-if="kind === 'results' && (selectedInfo || directory?.context?.project_name)"
+      class="latest-result"
+      role="status"
+    >
+      <template v-if="selectedInfo">
+        <strong>已选结果：{{ selectedInfo.name }}</strong>
+        <HelpTip
+          :text="`${selectedInfo.detail ?? ''} ${selectedInfo.protection ?? ''}`"
+          label="结果用途"
+        />
+        <p>
+          {{ selectedInfo.role
+          }}{{ selectedInfo.project_name ? ` · ${selectedInfo.project_name}` : '' }} ·
+          {{ date(selectedInfo.modified_at) }}（北京时间）
+        </p>
+        <button
+          v-if="selectedInfo.project_path && purpose !== 'manage'"
+          :disabled="disabled"
+          @click="emit('project', selectedInfo!.project_path!)"
+        >
+          打开完整项目（推荐）
+        </button>
+      </template>
+      <template v-else-if="directory?.context?.project_name">
+        <strong>{{ directory.context.project_name }} · {{ directory.context.role }}</strong>
+        <p>{{ directory.context.detail }} {{ directory.context.protection }}</p>
+        <button
+          v-if="purpose !== 'manage' && directory?.context?.project_path"
+          :disabled="disabled"
+          @click="emit('project', directory!.context!.project_path!)"
+        >
+          打开所属项目
+        </button>
+      </template>
     </div>
     <div
       v-if="kind === 'results' && purpose !== 'manage' && !selection.length && directory?.latest"
@@ -207,7 +213,6 @@ defineExpose({ clear })
       <button
         v-if="kind === 'raw'"
         type="button"
-        class="preview"
         :disabled="disabled || loading || !selectable.length"
         @click="selectPage"
       >
@@ -304,11 +309,9 @@ defineExpose({ clear })
         下一页
       </button>
     </div>
-    <div class="selection-list">
+    <div v-if="selection.length && kind === 'raw'" class="selection-list">
       <span>已选 {{ selection.length }} 项</span
-      ><button v-if="selection.length" type="button" :disabled="disabled" @click="clear">
-        清空选择
-      </button>
+      ><button type="button" :disabled="disabled" @click="clear">清空选择</button>
       <ul>
         <li v-for="item in selection" :key="item">
           {{ item

@@ -56,8 +56,6 @@ const { cluster, info, tab, store, figures, execute, clusterConflict } = useAnal
             v-model.number="cluster.n_neighbors"
             :disabled="store.busy"
         /></label>
-      </div>
-      <div class="field-grid">
         <template v-if="cluster.method === 'dbscan'">
           <label
             ><FieldLabel name="eps" /><input
@@ -184,21 +182,30 @@ const { cluster, info, tab, store, figures, execute, clusterConflict } = useAnal
         </div>
       </details>
       <p v-if="clusterConflict" role="status" class="state-note">{{ clusterConflict }}</p>
-      <button
-        class="primary"
-        :disabled="store.busy || !!clusterConflict"
-        @click="
-          execute('cluster', {
-            ...cluster,
-          })
-        "
-      >
-        运行聚类
-      </button>
+      <div class="actions">
+        <button
+          class="primary"
+          :disabled="store.busy || !!clusterConflict"
+          @click="
+            execute('cluster', {
+              ...cluster,
+            })
+          "
+        >
+          运行聚类
+        </button>
+      </div>
       <p class="muted">
-        参数草稿需点击“运行聚类”才生效。DBSCAN 的 -1
-        表示噪声；过大的最小邻域样本数可能使全部细胞成为噪声。 Ward 仅支持欧氏距离；Leiden
-        迭代次数为 -1 或正整数。已有聚类列不能覆盖。
+        <template v-if="cluster.method === 'dbscan'"
+          >DBSCAN 的 -1 表示噪声；已有聚类列不能覆盖。</template
+        >
+        <template v-else-if="cluster.method === 'hierarchical'"
+          >Ward 仅支持欧氏距离；已有聚类列不能覆盖。</template
+        >
+        <template v-else-if="cluster.method === 'leiden'"
+          >Leiden 迭代次数为 -1 或正整数；已有聚类列不能覆盖。</template
+        >
+        <template v-else>已有聚类列不能覆盖；修改参数后需点击“运行聚类”。</template>
       </p>
       <OperationFeedback :labels="['聚类', '绘制图形']" />
     </CalculationPanel>

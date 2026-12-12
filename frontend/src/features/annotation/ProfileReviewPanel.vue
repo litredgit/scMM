@@ -79,7 +79,6 @@ async function run() {
 
 <template>
   <button
-    class="preview"
     :disabled="store.busy || !version"
     :title="version ? '选择两个候选与一条项目原始扫描' : '先运行查库并选择有效版本'"
     @click="dialog?.showModal()"

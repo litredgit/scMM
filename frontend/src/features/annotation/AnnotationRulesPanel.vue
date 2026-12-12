@@ -37,13 +37,6 @@ function onPresetChange(event: Event) {
 <template>
   <fieldset :disabled="busy">
     <legend>评分规则与预设</legend>
-    <details class="inline-explanation">
-      <summary>查看说明</summary>
-      <p>
-        先按绝对 ppm 的 0–2、&gt;2–5、&gt;5
-        三档排序，档内按类别分＋加合物分排序，同分并列。没有内置评分规则。
-      </p>
-    </details>
     <div class="field-grid">
       <label
         ><FieldLabel
@@ -88,7 +81,7 @@ function onPresetChange(event: Event) {
         应用规则排序
       </button>
     </div>
-    <details class="lipid-rule-preview">
+    <details v-if="rules.rules.length > 0" class="lipid-rule-preview">
       <summary>查看规则（{{ rules.rules.length }} 项）{{ imported ? ' · 尚未应用' : '' }}</summary>
       <DataTableView :table="rulesTable" />
       <div v-if="rules.rules.length > limit" class="actions">
@@ -109,10 +102,6 @@ function onPresetChange(event: Event) {
           规则下一页
         </button>
       </div>
-      <details class="inline-explanation">
-        <summary>查看说明</summary>
-        <p>类别支持 CATEGORY、MAIN_CLASS、SUB_CLASS、LIPID_CLASS；较具体规则覆盖同项的通用规则。</p>
-      </details>
     </details>
   </fieldset>
 </template>

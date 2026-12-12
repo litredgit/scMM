@@ -130,18 +130,18 @@ test('parameter scope, unapplied drafts and saved project state stay distinct', 
   const original = await reference.inputValue()
   await reference.fill('150')
   await reference.blur()
-  await expect(page.getByLabel('参数生效状态')).toContainText('与所选范围的生效配置不同')
+  await expect(page.getByLabel('参数生效状态')).toContainText('未应用草稿')
   await page.getByRole('button', { name: '保存项目', exact: true }).click()
   await expect(page.locator('.save-state')).toHaveText('已保存')
-  await expect(page.getByLabel('参数生效状态')).toContainText('表单与当前样本正式提取参数不同')
+  await expect(page.getByLabel('参数生效状态')).toContainText('预览将使用表单参数')
   await page.getByLabel('参数应用范围').selectOption('sample')
   const applySample = page.waitForRequest(
     (r) => r.url().endsWith('/parameters') && r.method() === 'PUT',
   )
   await page.getByRole('button', { name: '应用参数', exact: true }).click()
   expect((await applySample).postDataJSON().sample_id).toBeTruthy()
-  await expect(page.getByLabel('参数生效状态')).toContainText('与所选范围的生效配置一致')
-  await expect(page.getByLabel('参数生效状态')).toContainText('当前样本使用样本例外')
+  await expect(page.getByLabel('参数生效状态')).not.toContainText('未应用草稿')
+  await expect(page.getByLabel('参数生效状态')).toContainText('当前样本：样本例外')
   await reference.fill('151')
   await reference.blur()
   await page.getByLabel('参数应用范围').selectOption('project')
@@ -150,10 +150,10 @@ test('parameter scope, unapplied drafts and saved project state stay distinct', 
   )
   await page.getByRole('button', { name: '应用参数', exact: true }).click()
   expect((await applyProject).postDataJSON().sample_id).toBeNull()
-  await expect(page.getByLabel('参数生效状态')).toContainText('与所选范围的生效配置一致')
-  await expect(page.getByLabel('参数生效状态')).toContainText('表单与当前样本正式提取参数不同')
+  await expect(page.getByLabel('参数生效状态')).not.toContainText('未应用草稿')
+  await expect(page.getByLabel('参数生效状态')).toContainText('预览将使用表单参数')
   await page.getByLabel('参数应用范围').selectOption('sample')
-  await expect(page.getByLabel('参数生效状态')).toContainText('与所选范围的生效配置不同')
+  await expect(page.getByLabel('参数生效状态')).toContainText('未应用草稿')
   await page.route('**/workspace/parameters', async (route) => {
     if (route.request().method() !== 'PUT') return route.continue()
     await route.fulfill({
@@ -163,11 +163,11 @@ test('parameter scope, unapplied drafts and saved project state stay distinct', 
   })
   await page.getByRole('button', { name: '应用参数', exact: true }).click()
   await expect(page.getByRole('alert')).toContainText('合成参数应用失败')
-  await expect(page.getByLabel('参数生效状态')).toContainText('与所选范围的生效配置不同')
+  await expect(page.getByLabel('参数生效状态')).toContainText('未应用草稿')
   await page.unroute('**/workspace/parameters')
   await page.getByRole('button', { name: '清除样本例外', exact: true }).click()
   await expect(reference).toHaveValue('151.0000')
-  await expect(page.getByLabel('参数生效状态')).toContainText('与所选范围的生效配置一致')
+  await expect(page.getByLabel('参数生效状态')).not.toContainText('未应用草稿')
   expect(Number(original)).not.toBe(151)
 })
 
@@ -198,7 +198,9 @@ test('desktop figures, direct exports, assistant space and desktop navigation', 
   expect(content!.x + content!.width).toBeLessThanOrEqual(assistant!.x)
   await page.getByRole('button', { name: '收起 AI 助手', exact: true }).click()
   await navigate(page, '/results')
-  const download = await page.getByRole('button', { name: 'CSV 导出', exact: true }).boundingBox()
+  const download = await page
+    .getByRole('button', { name: '下载 当前定量矩阵（MetaboAnalyst 格式）', exact: true })
+    .boundingBox()
   expect(download!.y).toBeLessThan(1080)
   await page.screenshot({ path: test.info().outputPath('layout-results-1920.png'), fullPage: true })
   for (const route of ['/samples', '/raw', '/extraction', '/preprocess', '/analysis', '/results']) {
@@ -333,18 +335,16 @@ test('downloads explain missing snapshot and embeddings without changing project
 }) => {
   await openAnalysis(page)
   await navigate(page, '/results')
-  await page.getByLabel('下载内容', { exact: true }).selectOption('snapshot')
-  await expect(page.getByRole('button', { name: '下载完整结果', exact: true })).toBeDisabled()
+  await expect(page.getByRole('button', { name: '下载 上次保存快照', exact: true })).toBeDisabled()
   await expect(page.getByText(/尚无已保存的数据快照，请先保存项目/)).toBeVisible()
-  await page.getByLabel('下载内容', { exact: true }).selectOption('embedding')
-  await expect(page.getByRole('button', { name: 'CSV 导出', exact: true })).toBeDisabled()
+  await expect(page.getByRole('button', { name: '下载 嵌入坐标', exact: true })).toBeDisabled()
   await expect(page.getByText(/暂无可用嵌入坐标/)).toBeVisible()
-  await page.getByText(/项分析下载尚不可用 · 查看原因/).click()
-  await expect(page.getByText(/两组差异分析表：暂无有效结果/)).toBeVisible()
+  await expect(
+    page.getByRole('button', { name: '下载 两组差异分析表', exact: true }),
+  ).toBeDisabled()
   await page.getByRole('button', { name: '保存项目', exact: true }).first().click()
   await expect(page.locator('.save-state')).toHaveText('已保存')
-  await page.getByLabel('下载内容', { exact: true }).selectOption('snapshot')
-  await expect(page.getByRole('button', { name: '下载完整结果', exact: true })).toBeEnabled()
+  await expect(page.getByRole('button', { name: '下载 上次保存快照', exact: true })).toBeEnabled()
 })
 
 test('account sections separate personal, AI, team and maintenance settings', async ({ page }) => {

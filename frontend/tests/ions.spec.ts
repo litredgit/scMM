@@ -34,7 +34,10 @@ test('manual ion review, quantitative views, candidate overlay and complete expo
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(error.message))
   await openIons(page, '离子合成贯通')
-  await page.getByLabel('离子形式', { exact: true }).selectOption(['[M+H]+', '[M+Na]+'])
+  const species = page.getByRole('group', { name: '离子形式', exact: true })
+  for (const ion of await species.getByRole('checkbox').all()) {
+    await ion.setChecked(['[M+H]+', '[M+Na]+'].includes(await ion.inputValue()))
+  }
   await page.getByText('离子关系高级参数', { exact: true }).click()
   await page.getByLabel('最高同位素阶数').fill('2')
   await page.getByLabel('每样本最少有效细胞数').fill('3')
@@ -99,6 +102,7 @@ test('manual ion review, quantitative views, candidate overlay and complete expo
   await page.getByLabel('审阅理由', { exact: true }).fill('Synthetic fixture; known construction')
   await page.getByRole('button', { name: '接受所列关系与此组解释' }).click()
   await navigate(page, '/ions')
+  await page.getByText('高级：EC 合并、分析敏感性与重复汇总', { exact: true }).click()
   await page.getByLabel('重复汇总统计量').selectOption('median')
   const replicateLayer = page.getByLabel('重复汇总强度层')
   const firstLayer = await replicateLayer.locator('option').nth(1).getAttribute('value')
@@ -169,6 +173,7 @@ test('manual ion review, quantitative views, candidate overlay and complete expo
   await page.getByRole('button', { name: '搜索质量与已有公式候选' }).click()
   await expect.poll(async () => (await read(page, '/ions/info')).annotation_versions.length).toBe(1)
   await navigate(page, '/ions')
+  await page.getByText('完整离子项目与来源导入导出', { exact: true }).click()
   const download = page.waitForEvent('download')
   await page.getByRole('button', { name: '下载完整离子项目包' }).click()
   expect((await download).suggestedFilename()).toBe('ion-project.zip')

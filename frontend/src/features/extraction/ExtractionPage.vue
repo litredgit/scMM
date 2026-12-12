@@ -353,6 +353,7 @@ async function prepareSpectrum() {
 async function stopPreparation() {
   if (prepared.value) await store.mutate('/extraction/stop', { path: prepared.value.path })
 }
+const reviewBuilt = ref(false)
 async function review(compare = false) {
   await store.analysisTransaction(async (api) => {
     reviewPhase.value = compare
@@ -365,7 +366,10 @@ async function review(compare = false) {
         compare,
       })
       if (compare && value) figures.value = value.figures
-      else if (!compare) store.notice = '当前数据集已建立，可进入预处理。项目仍需主动保存。'
+      else if (!compare) {
+        reviewBuilt.value = true
+        store.notice = '当前数据集已建立，可前往特征注释或数据检查。项目仍需主动保存。'
+      }
     } finally {
       reviewPhase.value = ''
     }
@@ -578,7 +582,7 @@ useViewState('extraction', {
         <h1>提取</h1>
       </div>
     </div>
-    <details class="card extraction-preparation" :open="!selected">
+    <details class="card extraction-preparation" open>
       <summary>新建提取批次</summary>
       <h3>1. 叠加谱与选峰</h3>
       <FeatureSource v-model:pending="featureSourcePending" :active="active" />
@@ -716,42 +720,33 @@ useViewState('extraction', {
         >
           检查参数与输入</button
         ><button
+          v-if="!pendingCount"
           class="primary"
           :disabled="
             store.busy ||
             active ||
             featureSourcePending ||
-            !!pendingCount ||
             !zeroLimitValid ||
             preparationStale ||
             prepared?.status !== 'completed' ||
             !store.project.manifest.samples.some((sample) => sample.path)
           "
+          :title="
+            !store.project.manifest.samples.some((sample) => sample.path)
+              ? '请先登记原始样本'
+              : prepared?.status !== 'completed'
+                ? '请先完成步骤 1 生成叠加谱'
+                : preparationStale
+                  ? '合谱输入已变更，请重新生成叠加谱'
+                  : !zeroLimitValid
+                    ? '零值比例须在 0–100 之间'
+                    : ''
+          "
           @click="start()"
         >
-          开始提取</button
-        ><button
-          class="primary"
-          :disabled="
-            store.busy ||
-            active ||
-            featureSourcePending ||
-            !!pendingCount ||
-            !selected ||
-            (!counts.failed && !['failed', 'stopped', 'interrupted'].includes(selected.status))
-          "
-          :title="
-            !selected
-              ? '请先选择提取批次'
-              : !counts.failed && !['failed', 'stopped', 'interrupted'].includes(selected.status)
-                ? '当前批次没有失败或中断的样本可重试'
-                : undefined
-          "
-          @click="start(true)"
-        >
-          重试失败批次
+          开始提取
         </button>
-        <template v-if="pendingCount">
+        <template v-else>
           <span role="status">{{ pendingCount }} 个样本的参数待应用</span>
           <button
             class="primary"
@@ -816,7 +811,7 @@ useViewState('extraction', {
             </option>
           </select></label
         >
-        <button @click="refreshBatches" :disabled="store.busy" class="preview">刷新批次</button>
+        <button @click="refreshBatches" :disabled="store.busy">刷新批次</button>
         <MatrixDownload
           v-if="selected"
           :key="`${path}:${selected.status}`"
@@ -826,26 +821,35 @@ useViewState('extraction', {
           embedded
         />
         <template v-if="selected">
-          <TrashAction
-            :path="selected.path.slice(0, -'/state.json'.length)"
-            scope="batches"
-            :disabled="active"
-            @changed="refreshBatches"
-          />
           <div class="actions">
             <button
+              v-if="counts.failed || ['failed', 'stopped', 'interrupted'].includes(selected.status)"
               class="restore"
-              :disabled="store.busy || !['queued', 'running'].includes(selected.status)"
+              :disabled="store.busy || active || featureSourcePending || !!pendingCount"
+              @click="start(true)"
+            >
+              重试失败批次
+            </button>
+            <button
+              v-if="['queued', 'running'].includes(selected.status)"
+              class="restore"
+              :disabled="store.busy"
               @click="store.mutate('/extraction/stop', { path })"
             >
               完成当前样本后停止</button
             ><button
-              class="save"
+              class="download"
               :disabled="store.busy"
               @click="store.download('batch_log', 'worker.log', path)"
             >
               下载完整任务日志
             </button>
+            <TrashAction
+              :path="selected.path.slice(0, -'/state.json'.length)"
+              scope="batches"
+              :disabled="active"
+              @changed="refreshBatches"
+            />
           </div>
         </template>
       </div>
@@ -856,7 +860,7 @@ useViewState('extraction', {
           <p class="muted">先核对信号和 QC。点击「建立当前数据集」纳入已选样本。</p>
           <div class="actions batch-review-selection">
             <p>已选择 {{ included.length }} / {{ counts.success }} 个成功样本</p>
-            <button class="preview" :disabled="store.busy || active" @click="selectAllSuccesses">
+            <button :disabled="store.busy || active" @click="selectAllSuccesses">
               全选成功样本
             </button>
             <button :disabled="store.busy || active || !included.length" @click="clearSelection">
@@ -881,6 +885,14 @@ useViewState('extraction', {
                 建立当前数据集
               </button>
             </div>
+          </div>
+          <div v-if="reviewBuilt && store.project.dataset" class="state-note actions" role="status">
+            <span
+              >当前数据集已建立（{{ store.project.dataset.cells }} 细胞 ×
+              {{ store.project.dataset.features }} 特征）。</span
+            >
+            <RouterLink to="/annotation" class="button">前往特征注释 →</RouterLink>
+            <RouterLink to="/data-check" class="button primary">进入数据检查 →</RouterLink>
           </div>
           <p v-if="reviewPhase" role="status">{{ reviewPhase }}</p>
           <div class="table-scroll batch-sample-table">

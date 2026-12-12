@@ -261,12 +261,8 @@ async function draw(saved = false) {
       </template>
     </fieldset>
     <div class="actions">
-      <button class="primary" :disabled="!valid || store.busy" @click="draw()">生成诊断图</button>
-      <button
-        class="preview"
-        :disabled="!info?.figures.includes(kind) || store.busy"
-        @click="draw(true)"
-      >
+      <button :disabled="!valid || store.busy" @click="draw()">生成诊断图</button>
+      <button v-if="info?.figures.includes(kind)" :disabled="store.busy" @click="draw(true)">
         读取已保存诊断图
       </button>
     </div>

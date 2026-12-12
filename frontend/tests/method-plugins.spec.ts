@@ -14,7 +14,7 @@ test('stored time results open and download from results independently of comput
     'stored_trajectory',
   )
   await page.getByRole('button', { name: '读取时间结果表', exact: true }).click()
-  await expect(page.getByText(/^windows · 共 /)).toBeVisible()
+  await expect(page.getByText(/^窗口表 · 共 /)).toBeVisible()
   await page.getByRole('button', { name: '下载完整时间结果 ZIP', exact: true }).click()
   expect((await finishExport(page, 'CSV 导出', '下载归档')).suggestedFilename()).toBe(
     'scmm-time-result.zip',

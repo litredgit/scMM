@@ -3,6 +3,7 @@ import { reactive, watch } from 'vue'
 import CalculationPanel from '../components/CalculationPanel.vue'
 import PlotView from '../../../components/PlotView.vue'
 import { useStoredPlot } from '../composables/useStoredPlot'
+import { displayName } from '../../../help/labels'
 
 const { store, info, figure, draw: runDraw } = useStoredPlot(() => 'wgcna')
 const options = reactive({
@@ -47,13 +48,17 @@ const draw = (saved = false) =>
         <label
           >强度层<select v-model="options.layer">
             <option value="">当前矩阵</option>
-            <option v-for="key in info?.layers ?? []" :key="key">{{ key }}</option>
+            <option v-for="key in info?.layers ?? []" :key="key" :value="key">
+              {{ displayName(key) }}
+            </option>
           </select></label
         >
         <label
           >独立重复列<select v-model="options.sample_key">
             <option value="">按细胞描述</option>
-            <option v-for="(_, key) in info?.observations" :key="key">{{ key }}</option>
+            <option v-for="(_, key) in info?.observations" :key="key" :value="key">
+              {{ displayName(key) }}
+            </option>
           </select></label
         >
         <label
@@ -92,11 +97,17 @@ const draw = (saved = false) =>
             <option value="network">网络图</option>
           </select></label
         >
-        <label v-if="options.view === 'traits'"
-          >性状列（最多 5 项）<select v-model="options.traits" multiple>
-            <option v-for="(_, key) in info?.observations" :key="key">{{ key }}</option>
-          </select></label
-        >
+      </fieldset>
+      <fieldset v-if="options.view === 'traits'" class="check-list" :disabled="store.busy">
+        <legend>性状列（1–5 项 · 已选 {{ options.traits.length }}）</legend>
+        <label v-for="(_, key) in info?.observations" :key="key" class="inline-check">
+          <input
+            type="checkbox"
+            v-model="options.traits"
+            :value="key"
+            :disabled="options.traits.length >= 5 && !options.traits.includes(key)"
+          />{{ displayName(key) }}
+        </label>
       </fieldset>
       <details>
         <summary>模块切分参数</summary>
@@ -147,16 +158,16 @@ const draw = (saved = false) =>
           :title="
             options.view === 'traits' && (!options.traits.length || options.traits.length > 5)
               ? '性状相关视图需选择 1–5 个性状列'
-              : '请检查数值参数范围'
+              : ''
           "
           @click="draw()"
         >
           计算 WGCNA 并绘图
         </button>
         <button
+          v-if="info?.figures.includes('wgcna')"
           class="preview"
-          :disabled="store.busy || !info?.figures.includes('wgcna')"
-          :title="!info?.figures.includes('wgcna') ? '当前尚无已保存的 WGCNA 图' : ''"
+          :disabled="store.busy"
           @click="draw(true)"
         >
           读取已保存 WGCNA 图
@@ -165,6 +176,7 @@ const draw = (saved = false) =>
     </CalculationPanel>
     <div class="analysis-visualization">
       <PlotView v-if="figure" :figure="figure" name="wgcna" />
+      <p v-else class="muted">设置网络参数后点击“计算 WGCNA 并绘图”。</p>
     </div>
   </div>
 </template>

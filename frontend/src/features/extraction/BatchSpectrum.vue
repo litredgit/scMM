@@ -252,7 +252,7 @@ function exportFeatures() {
           </select>
         </label>
         <button
-          class="preview"
+          :class="{ preview: !spectrum }"
           :disabled="store.busy || (!sample && !batch.spectrum_sha256)"
           @click="spectrum ? (spectrum = undefined) : draw()"
         >
@@ -263,8 +263,9 @@ function exportFeatures() {
     <p v-if="!available" class="muted">此批次没有叠加谱产物。新批次会记录叠加谱及特征。</p>
     <template v-if="spectrum">
       <p class="muted">
-        {{ spectrum.source?.name ?? '叠加谱寻峰' }} · 合谱样本
-        {{ spectrum.contributors.join('、') }}
+        {{ spectrum.source?.name ?? '叠加谱寻峰' }} · 共
+        {{ spectrum.contributors.length }} 个合谱样本
+        <template v-if="batch.prepare_only"> · 点击谱图中的峰可直接切换纳入/排除</template>
       </p>
       <div class="spectrum-grid">
         <PlotView

@@ -28,6 +28,10 @@ test('project, samples, metadata, save and reopen with no browser errors', async
   await page.getByLabel('alpha subject', { exact: true }).press('Tab')
   await expect(page.locator('.workspace-feedback[role="status"]')).toHaveText('样本信息已更新。')
   await expect(page.getByText('已应用未保存', { exact: true })).toBeVisible()
+  await page
+    .locator('summary')
+    .filter({ hasText: /项目信息 · 浏览器全流程/ })
+    .click()
   await page.getByLabel('项目备注', { exact: true }).fill('用于首页检索的实验备注')
   await page.getByRole('button', { name: '应用项目信息', exact: true }).click()
   await page.getByRole('button', { name: '全选当前筛选结果', exact: true }).click()
@@ -152,7 +156,18 @@ test('processed merge explicitly maps sources, previews ref and restores the ful
     await panel.getByRole('button', { name: '添加所选合并文件', exact: true }).click()
     await panel.getByLabel(`合并输入 ${i} 的 m/z 来源`, { exact: true }).selectOption('mz')
     await panel.getByLabel(`合并输入 ${i} 的样本来源`, { exact: true }).selectOption('sample')
-    await panel.getByLabel(`合并输入 ${i} 样本 1 目标名`, { exact: true }).fill(name)
+    if (i === 1) {
+      await panel.getByRole('button', { name: '生成输入 1 的独立样本名', exact: true }).click()
+      const first = await panel.getByLabel('合并输入 1 样本 1 目标名', { exact: true }).inputValue()
+      const second = await panel
+        .getByLabel('合并输入 1 样本 2 目标名', { exact: true })
+        .inputValue()
+      expect(first).toMatch(/^输入1-/)
+      expect(second).toMatch(/^输入1-/)
+      expect(first).not.toBe(second)
+    } else {
+      await panel.getByLabel(`合并输入 ${i} 样本 1 目标名`, { exact: true }).fill(name)
+    }
   }
   await expect(
     panel.getByRole('button', { name: '预览已处理矩阵合并', exact: true }),
@@ -173,6 +188,7 @@ test('processed merge explicitly maps sources, previews ref and restores the ful
   await panel.getByRole('button', { name: '合并并替换当前数据和起点', exact: true }).click()
   const applied = await (await applying).json()
   expect(applied.project.dataset.cells).toBe(3)
+  expect(applied.project.manifest.samples).toHaveLength(3)
   expect(applied.project.dataset.features).toBe(2)
   await expect(panel.getByRole('heading', { name: '历史合并溯源', exact: true })).toBeVisible()
   await panel.getByRole('button', { name: '下载历史合并溯源', exact: true }).click()

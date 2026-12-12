@@ -116,13 +116,12 @@ class RawWorkflow:
                 from .project_batch import SHARED_FIELDS
 
                 first = validated[0][1]
-                if all(
-                    all(
-                        values[field] == first[field]
-                        and (expected is None or field in edits[sample["id"]])
-                        for field in SHARED_FIELDS
-                    )
-                    for sample, values in validated
+                shared_changed = expected is None or any(
+                    field in changes for changes in edits.values() for field in SHARED_FIELDS
+                )
+                if shared_changed and all(
+                    all(values[field] == first[field] for field in SHARED_FIELDS)
+                    for _, values in validated
                 ):
                     base = sample_parameters(project, None)
                     base.update({field: deepcopy(first[field]) for field in SHARED_FIELDS})

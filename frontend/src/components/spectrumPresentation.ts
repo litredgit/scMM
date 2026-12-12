@@ -470,13 +470,15 @@ export function spectrumPresentation(
     ;(figure.layout.yaxis as Record<string, unknown>).range = [0, upper]
   } else if (relative && hasNegative && !originalY?.range)
     (figure.layout.yaxis as Record<string, unknown>).range = [-108, 108]
-  const labelsProvided = traces.some(
-    (trace) =>
-      visibleTrace(trace) &&
-      String(trace.mode).includes('text') &&
-      Array.isArray(trace.text) &&
-      !(trace.meta as Record<string, unknown> | undefined)?.annotation_role,
-  )
+  const labelsProvided =
+    meta.spectrum_data_range === 'all_source_features' ||
+    traces.some(
+      (trace) =>
+        visibleTrace(trace) &&
+        String(trace.mode).includes('text') &&
+        Array.isArray(trace.text) &&
+        !(trace.meta as Record<string, unknown> | undefined)?.annotation_role,
+    )
   const panels = new Map<
     string,
     { xref: string; yref: string; peaks: { x: number; y: number }[] }

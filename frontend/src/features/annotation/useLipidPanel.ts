@@ -455,7 +455,7 @@ export function useLipidPanel(
   })
   async function changeVersion() {
     imported.value = false
-    if (!validVersion.value) results.value = undefined
+    results.value = undefined
     await loadResults(true)
   }
   async function applyFilters() {

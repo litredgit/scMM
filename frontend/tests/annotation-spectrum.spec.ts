@@ -188,7 +188,7 @@ test('standalone feature annotation uses mammalian preset and persists reviewed 
   await expect(spectrum.getByLabel('谱图强度显示')).toBeDisabled()
   await peak(page, 'mc').click()
   await expect(spectrum.locator('.selected-peak')).toContainText('SPB(19:0;O2)')
-  await expect(spectrum.locator('.selected-peak')).toContainText('MS2: Not supplied')
+  await expect(spectrum.locator('.selected-peak')).toContainText('MS2：未提供')
   await page.getByLabel('人工注释名称', { exact: true }).fill('人工名称保留原文')
   await page.getByRole('button', { name: '保存人工指定', exact: true }).click()
   await expect(spectrum.locator('.selected-peak')).toContainText('人工名称保留原文')
@@ -237,7 +237,7 @@ test('algae database shows original evidence and inconsistent formula in candida
   const cards = page.locator('.candidate-card').filter({ visible: true })
   const sourceCandidate = cards.filter({ hasText: 'ST 28:3;O3' })
   await expect(sourceCandidate).toContainText('原表注释 MS2 matched · MSI Level 2')
-  await expect(sourceCandidate).toContainText('MS2: Not supplied')
+  await expect(sourceCandidate).toContainText('MS2：未提供')
   await sourceCandidate.getByText('候选详情', { exact: true }).click()
   await expect(sourceCandidate).toContainText('451.319438')
 

@@ -46,8 +46,6 @@ const scopeEdited = computed(() => {
 </script>
 <template>
   <div class="embedding-view">
-    <h3>图形与显示</h3>
-
     <div class="field-grid">
       <label
         ><FieldLabel name="查看嵌入" /><select
@@ -58,19 +56,25 @@ const scopeEdited = computed(() => {
           <option v-for="v in info?.embeddings" :key="v" :value="v">{{ displayName(v) }}</option>
         </select></label
       ><label
-        ><FieldLabel name="Color source" /><select aria-label="Color source" v-model="colorSource">
+        ><FieldLabel name="着色来源" help-key="Color source" /><select
+          aria-label="Color source"
+          v-model="colorSource"
+        >
           <option value="annotation">列标签</option>
-          <option value="feature">Feature</option>
+          <option value="feature">特征强度</option>
           <option value="none">无</option>
         </select></label
       ><label v-if="colorSource !== 'none'"
-        ><FieldLabel name="Search" /><input
+        ><FieldLabel name="筛选" help-key="Search" /><input
           aria-label="Search"
           v-model="search"
           placeholder="筛选列标签 / feature / m/z" /></label
       ><template v-if="colorSource === 'feature'"
         ><label
-          ><FieldLabel name="Feature order" /><select aria-label="Feature order" v-model="sort">
+          ><FieldLabel name="特征排序" help-key="Feature order" /><select
+            aria-label="Feature order"
+            v-model="sort"
+          >
             <option
               v-for="v in ['mean', 'total', 'median', 'detection', 'mz', 'name']"
               :key="v"
@@ -80,13 +84,16 @@ const scopeEdited = computed(() => {
             </option>
           </select></label
         ><label
-          ><FieldLabel name="Descending" /><select aria-label="Descending" v-model="descending">
+          ><FieldLabel name="排序方向" help-key="Descending" /><select
+            aria-label="Descending"
+            v-model="descending"
+          >
             <option :value="true">降序</option>
             <option :value="false">升序</option>
           </select></label
         ></template
       ><label v-if="colorSource !== 'none'"
-        ><FieldLabel name="Color" /><select v-model="color" aria-label="Color">
+        ><FieldLabel name="着色对象" help-key="Color" /><select v-model="color" aria-label="Color">
           <option value="">无</option>
           <option v-if="color && !colors.some((c) => c.value === color)" :value="color">
             {{ color }}
@@ -105,9 +112,7 @@ const scopeEdited = computed(() => {
         ><button :disabled="featureOffset + 200 >= featureTotal" @click="pageFeatures(200)">
           下一页特征
         </button></template
-      ><button class="primary" :disabled="store.busy || !embedding" @click="draw('embedding')">
-        更新嵌入图
-      </button>
+      ><button :disabled="store.busy || !embedding" @click="draw('embedding')">更新嵌入图</button>
     </div>
     <details class="display-settings">
       <summary>高级显示 · 范围与坐标轴</summary>
@@ -162,9 +167,9 @@ const scopeEdited = computed(() => {
       view-key="analysis.embedding_plot"
     />
     <VisualDiagnostics :panel="panel" :embedding="embedding" />
-    <details class="embedding-variance">
+    <details v-if="info?.embedding_variance?.[embedding]?.length" class="embedding-variance">
       <summary>主成分解释率</summary>
-      <table v-if="info?.embedding_variance?.[embedding]?.length">
+      <table>
         <thead>
           <tr>
             <th>主成分</th>

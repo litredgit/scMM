@@ -19,14 +19,30 @@ import PrmExport from './PrmExport.vue'
 import type { ProfileCandidate } from './profileReview'
 import { ms2UiLabel, type CandidateGroup } from './lipids'
 import { useLipidPanel } from './useLipidPanel'
-const props = defineProps<{ source: AnnotationSource; refreshSignal?: number }>()
+const props = defineProps<{
+  source: AnnotationSource
+  refreshSignal?: number
+  groupsOpen?: boolean
+}>()
+const emit = defineEmits<{ 'close-groups': [] }>()
 const router = useRouter()
 const sourceId = computed(() => props.source.id)
 const sourceIdentity = computed(() => props.source.identity)
 const { grouping, selectTarget, selectedTarget, clearTarget } = useAnnotationSource()
 const settings = ref('')
-const showCharts = ref(false)
+const resultTab = ref<'candidates' | 'isotopes' | 'network' | 'prm'>('candidates')
 const expandedIsotopes = ref<string[]>([])
+function toggleSearch() {
+  const next = settings.value === 'search' ? '' : 'search'
+  settings.value = next
+  if (next === 'search') emit('close-groups')
+}
+watch(
+  () => props.groupsOpen,
+  (open) => {
+    if (open && settings.value === 'search') settings.value = ''
+  },
+)
 const {
   store,
   auth,
@@ -201,9 +217,16 @@ function uniqueEvidenceAnnotations(
   })
 }
 watch([sourceIdentity, version], () => {
-  showCharts.value = false
   expandedIsotopes.value = []
   profileCandidates.value = []
+})
+watch(results, (value) => {
+  if (
+    value &&
+    resultTab.value === 'network' &&
+    (value.parameters.mass_only || !props.source.quantitation_available)
+  )
+    resultTab.value = 'candidates'
 })
 function profileCandidateSelected(id: unknown) {
   return profileCandidates.value.some((candidate) => candidate.candidate_id === id)
@@ -239,6 +262,7 @@ watch(feature, (id) => {
     })
 })
 function showAllCandidates() {
+  resultTab.value = 'candidates'
   clearTarget()
   void selectFeature('')
 }
@@ -308,11 +332,7 @@ watch(
       @review="reviewRelation"
     >
       <template #actions>
-        <button
-          class="primary"
-          :aria-expanded="settings === 'search'"
-          @click="settings = settings === 'search' ? '' : 'search'"
-        >
+        <button class="primary" :aria-expanded="settings === 'search'" @click="toggleSearch">
           {{ settings === 'search' ? '收起查库设置' : '查找候选' }}
         </button>
         <slot name="grouping-action" />
@@ -589,11 +609,11 @@ watch(
             </select></label
           >
           <button
-            class="preview"
             :disabled="store.busy || version === info?.active || (!!version && !validVersion)"
+            :title="version === info?.active ? '已是当前注释版本' : ''"
             @click="activate"
           >
-            设为当前注释版本
+            {{ version && version === info?.active ? '当前已激活' : '设为当前注释版本' }}
           </button>
         </div>
       </template>
@@ -787,7 +807,7 @@ watch(
               </select>
             </label>
             <div class="actions">
-              <button class="save" :disabled="store.busy" @click="saveSelection()">
+              <button class="primary" :disabled="store.busy" @click="saveSelection()">
                 保存人工指定
               </button>
               <button :disabled="store.busy" @click="saveSelection(false, true)">排除候选</button>
@@ -845,7 +865,51 @@ watch(
       <template #relations><slot name="group-relations" /></template>
     </AnnotationSpectrum>
 
-    <section v-if="results" class="lipid-results">
+    <div
+      v-if="results || validVersion"
+      class="lipid-result-tabs segmented-group"
+      role="tablist"
+      aria-label="注释结果视图"
+    >
+      <button
+        v-if="results"
+        role="tab"
+        :aria-selected="resultTab === 'candidates'"
+        :class="{ selected: resultTab === 'candidates' }"
+        @click="resultTab = 'candidates'"
+      >
+        候选总表（{{ candidateGroupTotal }}）
+      </button>
+      <button
+        v-if="results"
+        role="tab"
+        :aria-selected="resultTab === 'isotopes'"
+        :class="{ selected: resultTab === 'isotopes' }"
+        @click="resultTab = 'isotopes'"
+      >
+        同位素关系（{{ results.isotope_groups?.total ?? results.isotopes.total }}）
+      </button>
+      <button
+        v-if="results && !results.parameters.mass_only && source.quantitation_available"
+        role="tab"
+        :aria-selected="resultTab === 'network'"
+        :class="{ selected: resultTab === 'network' }"
+        @click="resultTab = 'network'"
+      >
+        分类与相关网络图表
+      </button>
+      <button
+        v-if="validVersion"
+        role="tab"
+        :aria-selected="resultTab === 'prm'"
+        :class="{ selected: resultTab === 'prm' }"
+        @click="resultTab = 'prm'"
+      >
+        PRM／tMS² 靶标导出
+      </button>
+    </div>
+
+    <section v-if="results && resultTab === 'candidates'" class="lipid-results">
       <details class="lipid-filters">
         <summary>显示和导出筛选</summary>
         <fieldset :disabled="store.busy">
@@ -926,7 +990,7 @@ watch(
           <label class="lipid-check"
             ><input type="checkbox" v-model="filters.include_unannotated" />保留未注释峰</label
           >
-          <button @click="applyFilters" class="preview">应用显示筛选</button>
+          <button @click="applyFilters">应用显示筛选</button>
         </fieldset>
       </details>
       <div id="lipid-review" class="lipid-tables task-section">
@@ -959,10 +1023,6 @@ watch(
             </select></label
           >
         </div>
-        <details class="inline-explanation">
-          <summary>查看说明</summary>
-          <p>全部结果排序后分页，缺失值置后；不改变规则推荐和人工核对。</p>
-        </details>
         <p>
           {{ results.features.length }} / {{ results.total_features }} 特征 ·
           {{ candidateGroupTotal }} 组总组成（{{ results.candidates.total }} 条原始候选） ·
@@ -984,25 +1044,6 @@ watch(
           @select-feature="selectFeature"
           @page="pageCandidates"
         />
-
-        <IsotopeRelationTable
-          v-model:relation-sort="relationSort"
-          v-model:relation-descending="relationDescending"
-          v-model:expanded-isotopes="expandedIsotopes"
-          :busy="store.busy"
-          :quantitation-available="info?.quantitation_available"
-          :results="results"
-          :relation-sort-options="relationSortOptions"
-          :relation-offset="relationOffset"
-          :limit="limit"
-          :isotope-error="isotopeError"
-          :isotope-figure="isotopeFigure"
-          :number="number"
-          @view-isotope="viewIsotope"
-          @retry-isotope="retryIsotope"
-          @review-relation="reviewRelation"
-          @page="pageRelations"
-        />
         <details v-if="results.diagnostics.length">
           <summary>
             无法计算分布的候选（{{ results.diagnostics.length }} 项，质量候选仍保留）
@@ -1017,28 +1058,51 @@ watch(
         </details>
       </div>
     </section>
+    <section v-if="results && resultTab === 'isotopes'" class="lipid-results">
+      <IsotopeRelationTable
+        v-model:relation-sort="relationSort"
+        v-model:relation-descending="relationDescending"
+        v-model:expanded-isotopes="expandedIsotopes"
+        :busy="store.busy"
+        :quantitation-available="info?.quantitation_available"
+        :results="results"
+        :relation-sort-options="relationSortOptions"
+        :relation-offset="relationOffset"
+        :limit="limit"
+        :isotope-error="isotopeError"
+        :isotope-figure="isotopeFigure"
+        :number="number"
+        @view-isotope="viewIsotope"
+        @retry-isotope="retryIsotope"
+        @review-relation="reviewRelation"
+        @page="pageRelations"
+      />
+    </section>
     <PrmExport
-      v-if="validVersion"
+      v-if="validVersion && resultTab === 'prm'"
       :key="`${sourceId}:${version}`"
       :source="sourceId"
       :version="version"
       :feature="feature"
     />
-    <details
-      v-if="results && !results.parameters.mass_only && source.quantitation_available"
-      :open="showCharts"
-      @toggle="showCharts = ($event.target as HTMLDetailsElement).open"
+    <section
+      v-if="
+        results &&
+        !results.parameters.mass_only &&
+        source.quantitation_available &&
+        resultTab === 'network'
+      "
+      class="lipid-results"
     >
-      <summary>分类与相关网络图表</summary>
       <LipidNetworkPanel
-        v-if="showCharts"
+        :key="`${sourceIdentity}:${version}`"
         :source="source.id"
         :results="results"
         :filters="serializeFilters(appliedFilters)"
         @select="selectFeature"
         @updated="loadResults()"
       />
-    </details>
+    </section>
     <AnnotationExportBar
       v-if="results"
       :busy="store.busy"

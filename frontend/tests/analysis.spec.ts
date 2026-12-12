@@ -978,7 +978,10 @@ test(`supervised results focus one diagnostic in the first view at 1920×1080`, 
     })
     .toBe(true)
   await page.screenshot({ path: test.info().outputPath(`supervised-first-1920.png`) })
-  await page.getByLabel('监督诊断图', { exact: true }).selectOption('confusion')
+  await page
+    .getByRole('group', { name: '监督诊断图', exact: true })
+    .getByRole('button', { name: '混淆矩阵', exact: true })
+    .click()
   await expect(page.getByLabel('图文件名：confusion', { exact: true })).toBeAttached()
   await expect(plot.locator('.gtitle')).toHaveText('Held-out confusion matrix')
   await expect(plot).toHaveCount(1)
@@ -1073,7 +1076,9 @@ test('unchanged split layer controls in a restored draft preserve the shared lay
   await expect(layer).toHaveValue('shared')
   const fields = await panel.locator('select').evaluateAll((selects) =>
     selects
-      .filter((field) => !field.hasAttribute('aria-label'))
+      .filter((field) =>
+        /^(效应量输入|检验输入)/.test(field.closest('label')?.textContent?.trim() ?? ''),
+      )
       .map((field) => ({
         key: 'analysis/differential::' + field.closest('label')?.textContent?.trim() + '#0',
         value: (field as HTMLSelectElement).value,

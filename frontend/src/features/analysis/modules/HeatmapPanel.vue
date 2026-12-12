@@ -186,57 +186,27 @@ useViewState('heatmap', {
   <div class="card analysis-module-split">
     <CalculationPanel :has-result="!!figure">
       <h2>特征热图</h2>
-      <label
-        >聚类连接方法<select v-model="linkageMethod" :disabled="store.busy">
-          <option value="average">平均连接（Average）</option>
-          <option value="complete">完全连接（Complete）</option>
-          <option value="single">单连接（Single）</option>
-          <option value="ward">Ward 最小方差</option>
-        </select></label
-      >
-      <label
-        >聚类距离<select v-model="distance" :disabled="store.busy">
-          <option value="euclidean">欧氏距离</option>
-          <option value="cityblock">曼哈顿距离</option>
-          <option value="cosine">余弦距离</option>
-          <option value="correlation">相关距离</option>
-        </select></label
-      >
-      <label
-        >分组聚合<select v-model="aggregateMethod" :disabled="store.busy">
-          <option value="mean">均值</option>
-          <option value="median">中位数</option>
-          <option value="sum">总和</option>
-        </select></label
-      >
-
-      <p>每行一个特征；标准分只用于展示。分组均值可选择细胞等权或样本等权。</p>
-      <PlotScope
-        v-model="scope"
-        :observations="info?.observations ?? {}"
-        :disabled="store.busy"
-        ordered
-      />
-      <p v-if="!columns" class="muted">
-        按上方样本顺序排列，样本内按峰顶采集时间排列；缺少时间时保留原始顺序。
-      </p>
-      <p v-else class="muted">列聚类会重新排列细胞或均值列，不保留指定样本顺序。</p>
-      <label>特征编号（换行或逗号分隔）<textarea v-model="features" rows="5" /></label>
+      <label class="field"
+        >特征编号（换行或逗号分隔）<textarea v-model="features" rows="4" />
+      </label>
       <div class="actions">
-        <button @click="features = selectedFeatures.join('\n')">使用已选特征</button
-        ><button class="preview" :disabled="store.busy" @click="useMarkers">
-          {{ markerGroup ? '使用该组前 50 个正向 Marker' : '选择分类 Marker 分组' }}</button
-        ><button class="preview" :disabled="store.busy" @click="useAnnotated">
-          使用已注释特征
-        </button>
+        <button
+          :disabled="store.busy || !selectedFeatures.length"
+          :title="!selectedFeatures.length ? '请先在特征选择中勾选特征' : ''"
+          @click="features = selectedFeatures.join('\n')"
+        >
+          使用已选特征（{{ selectedFeatures.length }}）</button
+        ><button :disabled="store.busy" @click="useAnnotated">使用已注释特征</button>
       </div>
-      <label v-if="markerGroups.length">
-        分类 Marker 分组
-        <select v-model="markerGroup" :disabled="store.busy">
-          <option value="">选择分组</option>
+      <div v-if="markerGroups.length" class="actions">
+        <select v-model="markerGroup" aria-label="分类 Marker 分组" :disabled="store.busy">
+          <option value="">选择分类 Marker 分组</option>
           <option v-for="item in markerGroups" :key="item" :value="item">{{ item }}</option>
         </select>
-      </label>
+        <button :disabled="store.busy || !markerGroup" @click="useMarkers">
+          使用该组前 50 个正向 Marker
+        </button>
+      </div>
       <div class="field-grid">
         <label
           >强度层<select v-model="layer">
@@ -250,15 +220,20 @@ useViewState('heatmap', {
             <option value="">逐细胞</option>
             <option :value="scope.sample_key">按样本均值</option>
             <option :value="scope.group_key">按组均值</option>
-            <option v-for="(_, key) in info?.observations" :key="key" :value="key">
-              {{ displayName(key) }}
+            <option
+              v-for="(_, key) in info?.observations"
+              v-show="key !== scope.sample_key && key !== scope.group_key"
+              :key="key"
+              :value="key"
+            >
+              {{ displayName(String(key)) }}
             </option>
           </select></label
         ><label
           >均值的样本权重列<select v-model="sample" aria-label="均值的样本权重列">
             <option value="">使用作图样本列</option>
             <option v-for="(_, key) in info?.observations" :key="key" :value="key">
-              {{ displayName(key) }}
+              {{ displayName(String(key)) }}
             </option>
           </select></label
         ><label
@@ -309,29 +284,66 @@ useViewState('heatmap', {
             aria-label="热图色阶上限"
         /></label>
       </div>
-      <button
-        class="primary"
-        :disabled="
-          store.busy ||
-          !features.trim() ||
-          scope.groups?.length === 0 ||
-          scope.samples?.length === 0
-        "
-        @click="draw"
-      >
-        生成热图
-      </button>
-      <button
-        v-if="info?.figures.includes('heatmap')"
-        class="preview"
+      <details>
+        <summary>聚类与聚合高级参数</summary>
+        <div class="field-grid">
+          <label
+            >聚类连接方法<select v-model="linkageMethod" :disabled="store.busy">
+              <option value="average">平均连接（Average）</option>
+              <option value="complete">完全连接（Complete）</option>
+              <option value="single">单连接（Single）</option>
+              <option value="ward">Ward 最小方差</option>
+            </select></label
+          >
+          <label
+            >聚类距离<select v-model="distance" :disabled="store.busy">
+              <option value="euclidean">欧氏距离</option>
+              <option value="cityblock">曼哈顿距离</option>
+              <option value="cosine">余弦距离</option>
+              <option value="correlation">相关距离</option>
+            </select></label
+          >
+          <label
+            >分组聚合<select v-model="aggregateMethod" :disabled="store.busy">
+              <option value="mean">均值</option>
+              <option value="median">中位数</option>
+              <option value="sum">总和</option>
+            </select></label
+          >
+        </div>
+      </details>
+      <PlotScope
+        v-model="scope"
+        :observations="info?.observations ?? {}"
         :disabled="store.busy"
-        @click="readSaved"
-      >
-        读取已保存热图
-      </button>
+        ordered
+      />
+      <div class="actions">
+        <button
+          class="primary"
+          :disabled="
+            store.busy ||
+            !features.trim() ||
+            scope.groups?.length === 0 ||
+            scope.samples?.length === 0
+          "
+          :title="
+            !features.trim()
+              ? '请先输入或选取至少一个特征'
+              : scope.groups?.length === 0 || scope.samples?.length === 0
+                ? '作图范围不能为空'
+                : ''
+          "
+          @click="draw"
+        >
+          生成热图
+        </button>
+        <button v-if="info?.figures.includes('heatmap')" :disabled="store.busy" @click="readSaved">
+          读取已保存热图
+        </button>
+      </div>
     </CalculationPanel>
     <section class="analysis-visualization">
-      <h3>图形</h3>
       <p v-if="figure && signature !== applied" role="status">
         设置已编辑，点击“生成热图”应用；当前显示和下载仍使用上次成功生成的图。
       </p>

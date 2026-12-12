@@ -58,62 +58,91 @@ const defaults: Record<string, string> = {
   ...resultDownloads,
   snapshot: 'snapshot.h5ad',
 }
-const tableExport = computed(
-  () => defaults[kind.value]?.endsWith('.csv') || kind.value === 'report_zip',
-)
-const available = computed(() =>
-  quantitative.value
-    ? [
-        { value: 'matrix', label: '当前矩阵 CSV' },
-        { value: 'embedding', label: '嵌入坐标 CSV' },
-        { value: 'qc', label: '细胞 QC CSV' },
-        { value: 'history', label: '处理记录 CSV' },
-        { value: 'quality_pdf', label: '当前数据 QC PDF' },
-        { value: 'report_zip', label: '当前分析报告 ZIP（含 PDF / 完整表）' },
-        ...(info.value?.results ?? [])
-          .filter((n) => n in defaults)
-          .map((n) => ({
-            value: n,
-            label: `${resultTitles[n as keyof typeof resultTitles]} ${n === 'supervised' ? 'JSON' : 'CSV'}`,
-          })),
-        { value: 'snapshot', label: '上次保存快照 H5AD' },
-      ]
-    : [{ value: 'snapshot', label: '上次保存快照 H5AD' }],
-)
-watch(
-  quantitative,
-  (value) => {
-    kind.value = value ? 'matrix' : 'snapshot'
-  },
-  { immediate: true },
-)
-const downloadReason = computed(() => {
-  if (kind.value === 'embedding' && !info.value?.embeddings.includes(embedding.value))
-    return '暂无可用嵌入坐标，请先运行降维或选择有效嵌入。'
-  if (kind.value === 'snapshot' && !artifactRefs.value?.current)
-    return '尚无已保存的数据快照，请先保存项目；该下载始终对应上次保存。'
-  if (['quality_pdf', 'report_zip'].includes(kind.value) && !info.value?.token)
-    return '当前数据状态尚未读取成功，请刷新状态后重试。'
-  if (kind.value in resultTitles && !info.value?.results.includes(kind.value))
-    return '该分析暂无有效结果，可能尚未计算或已失效；请重新计算。'
-  return ''
-})
+type ChecklistItem = {
+  key: string
+  label: string
+  format: string
+  group: string
+}
 const resultOwners: Record<string, string> = {
   network: 'network',
   supervised: 'supervised',
   shap: 'supervised',
 }
-const unavailable = computed(() =>
-  quantitative.value
-    ? Object.entries(resultTitles).filter(([key]) => {
+const checklistGroups = computed(() => {
+  const groups: { title: string; items: ChecklistItem[] }[] = []
+  if (quantitative.value) {
+    groups.push({
+      title: '数据与处理记录',
+      items: [
+        {
+          key: 'matrix',
+          label: '当前定量矩阵（MetaboAnalyst 格式）',
+          format: 'CSV',
+          group: 'data',
+        },
+        { key: 'embedding', label: '嵌入坐标', format: 'CSV', group: 'data' },
+        { key: 'qc', label: '细胞 QC 指标', format: 'CSV', group: 'data' },
+        { key: 'history', label: '处理历史记录', format: 'CSV', group: 'data' },
+      ],
+    })
+    groups.push({
+      title: '质控与分析报告',
+      items: [
+        { key: 'quality_pdf', label: '当前数据 QC 摘要', format: 'PDF', group: 'report' },
+        {
+          key: 'report_zip',
+          label: '完整分析报告包（含 PDF 与完整表）',
+          format: 'ZIP',
+          group: 'report',
+        },
+      ],
+    })
+    const analysisItems: ChecklistItem[] = Object.entries(resultTitles)
+      .filter(([key]) => {
         const owner = resultOwners[key]
-        return (
-          (!owner || store.configuration?.enabled_plugins.includes(owner)) &&
-          !info.value?.results.includes(key)
-        )
+        return !owner || store.configuration?.enabled_plugins.includes(owner)
       })
-    : [],
-)
+      .map(([key, title]) => ({
+        key,
+        label: title,
+        format: key === 'supervised' ? 'JSON' : 'CSV',
+        group: 'analysis',
+      }))
+    if (analysisItems.length) {
+      groups.push({ title: '统计分析结果', items: analysisItems })
+    }
+  }
+  groups.push({
+    title: '项目快照',
+    items: [{ key: 'snapshot', label: '上次保存快照', format: 'H5AD', group: 'snapshot' }],
+  })
+  return groups
+})
+function itemReason(itemKey: string): string {
+  if (itemKey === 'embedding' && !info.value?.embeddings.includes(embedding.value))
+    return '暂无可用嵌入坐标，请先运行降维'
+  if (itemKey === 'snapshot' && !artifactRefs.value?.current)
+    return '尚无已保存的数据快照，请先保存项目'
+  if (['quality_pdf', 'report_zip'].includes(itemKey) && !info.value?.token)
+    return '当前数据状态尚未读取成功，请刷新状态后重试'
+  if (itemKey in resultTitles && !info.value?.results.includes(itemKey))
+    return '尚未计算或已失效，请重新计算'
+  return ''
+}
+function triggerDownload(itemKey: string) {
+  const targetName =
+    downloadName.value.trim() && kind.value === itemKey
+      ? downloadName.value.trim()
+      : (defaults[itemKey] ?? 'result.csv')
+  const extra =
+    itemKey === 'embedding'
+      ? embedding.value
+      : ['quality_pdf', 'report_zip'].includes(itemKey)
+        ? JSON.stringify(info.value?.token)
+        : ''
+  void store.download(itemKey, targetName, extra)
+}
 async function refresh() {
   const accept = infoScope.begin()
   figureScope.invalidate()
@@ -206,77 +235,51 @@ async function exportH5ad() {
       </p>
       <div class="result-export-grid">
         <section aria-label="下载到本机">
-          <h3>下载到本机</h3>
-          <div class="field-grid">
-            <label
-              ><FieldLabel name="下载内容" /><select
-                aria-label="下载内容"
-                v-model="kind"
-                :disabled="store.busy"
+          <h3>下载清单（本机导出）</h3>
+          <div class="download-checklist">
+            <div v-for="group in checklistGroups" :key="group.title" class="download-group">
+              <h4>{{ group.title }}</h4>
+              <div
+                v-for="item in group.items"
+                :key="item.key"
+                class="download-row"
+                :class="{ disabled: !!itemReason(item.key) }"
               >
-                <option v-for="v in available" :key="v.value" :value="v.value">
-                  {{ v.label }}
-                </option>
-              </select></label
-            ><label v-if="kind === 'embedding'"
-              ><FieldLabel name="嵌入键" /><select
-                aria-label="嵌入键"
-                v-model="embedding"
-                :disabled="store.busy"
-              >
-                <option v-for="v in info?.embeddings" :key="v" :value="v">
-                  {{ displayName(v) }}
-                </option>
-              </select></label
-            ><label v-if="!tableExport"
-              ><FieldLabel name="下载文件名" /><input
-                aria-label="下载文件名"
-                v-model="downloadName"
-                :disabled="store.busy"
-            /></label>
+                <div class="download-meta">
+                  <span class="download-title">{{ item.label }}</span>
+                  <span class="status-badge">{{ item.format }}</span>
+                  <select
+                    v-if="item.key === 'embedding' && info?.embeddings.length"
+                    v-model="embedding"
+                    aria-label="嵌入键"
+                    class="download-inline-select"
+                    :disabled="store.busy"
+                  >
+                    <option v-for="v in info.embeddings" :key="v" :value="v">
+                      {{ displayName(v) }}
+                    </option>
+                  </select>
+                </div>
+                <div class="download-action">
+                  <span v-if="itemReason(item.key)" class="muted download-reason">{{
+                    itemReason(item.key)
+                  }}</span>
+                  <span v-else class="status-badge ready">就绪</span>
+                  <button
+                    class="download"
+                    :disabled="store.busy || !!itemReason(item.key)"
+                    :title="itemReason(item.key)"
+                    :aria-label="`下载 ${item.label}`"
+                    @click="triggerDownload(item.key)"
+                  >
+                    下载
+                  </button>
+                </div>
+              </div>
+            </div>
           </div>
-          <button
-            class="save"
-            :disabled="store.busy || !!downloadReason"
-            @click="
-              store.download(
-                kind,
-                downloadName,
-                kind === 'embedding'
-                  ? embedding
-                  : ['quality_pdf', 'report_zip'].includes(kind)
-                    ? JSON.stringify(info?.token)
-                    : '',
-              )
-            "
-          >
-            {{ tableExport ? 'CSV 导出' : '下载完整结果' }}
-          </button>
-          <p v-if="downloadReason" class="state-note" role="status">{{ downloadReason }}</p>
-          <details v-if="unavailable.length" class="download-reasons">
-            <summary>{{ unavailable.length }} 项分析下载尚不可用 · 查看原因</summary>
-            <ul>
-              <li v-for="[key, title] in unavailable" :key="key">
-                {{ title }}：暂无有效结果；先运行相应分析，已失效结果须重算。
-              </li>
-            </ul>
-          </details>
-          <p v-if="kind === 'snapshot'" class="state-note">
-            上次保存的快照不含未保存修改；下载不会保存当前项目。
-          </p>
-          <p v-if="kind === 'matrix'" class="muted">
-            MetaboAnalyst 格式每行一个{{
-              store.project.dataset.observation_kind === 'sample' ? '样本' : '细胞'
-            }}，首列 Sample、第二列 Label 来自
-            group，其余列为特征强度。请先补齐分组；导出不自动归一化或补值。
-          </p>
-          <p v-if="['quality_pdf', 'report_zip'].includes(kind)" class="muted">
-            报告注明当前矩阵修订和未保存状态，不代替保存项目，不自动分析。 PDF 是分页摘要；ZIP
-            保留完整 QC、历史/参数和已有有效分析表，图形使用各图的论文导出入口。
-          </p>
           <p v-if="quantitative" class="muted">
-            显示格式不降低 CSV
-            精度。失效结果不可下载。重载的监督报告只读，SHAP/潜变量需重新训练模型。
+            下载保留完整精度；已失效或未保存的项需先计算或保存项目。
           </p>
         </section>
         <section aria-label="导出到服务器">
@@ -442,5 +445,57 @@ async function exportH5ad() {
 }
 .result-export-grid > section > h3 {
   margin: 0 0 10px;
+}
+.download-checklist {
+  display: grid;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+.download-group h4 {
+  margin: 0 0 4px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.download-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--control-radius);
+  background: var(--panel);
+  margin-bottom: 4px;
+}
+.download-row.disabled {
+  opacity: 0.72;
+}
+.download-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+.download-title {
+  font-weight: 500;
+}
+.download-inline-select {
+  width: auto;
+  min-width: 110px;
+  padding: 2px 6px;
+}
+.download-action {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+.download-reason {
+  font-size: 11px;
+}
+.status-badge.ready {
+  background: #e6f4ea;
+  color: #137333;
 }
 </style>

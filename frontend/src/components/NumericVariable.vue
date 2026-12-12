@@ -32,22 +32,35 @@ watch([context, query], () => void read(), { immediate: true })
 </script>
 
 <template>
-  <label>
-    {{ props.label }}
-    <input
-      v-model="query"
-      :aria-label="'搜索' + props.label"
-      placeholder="搜索指标、特征 ID 或 m/z"
-      :disabled="disabled"
-    />
-    <select v-model="model" :aria-label="props.label" :disabled="disabled">
-      <option value="">选择数值变量</option>
-      <option v-if="model && !options.some((item) => item.value === model)" :value="model">
-        {{ model }}
-      </option>
-      <option v-for="item in options" :key="item.value" :value="item.value">
-        {{ item.label }}
-      </option>
-    </select>
-  </label>
+  <div class="field numeric-variable">
+    <label :for="`nv-select-${props.label}`">{{ props.label }}</label>
+    <div class="numeric-variable-inputs">
+      <input
+        v-model="query"
+        :aria-label="'搜索' + props.label"
+        placeholder="筛选指标、ID 或 m/z"
+        :disabled="disabled"
+      />
+      <select
+        :id="`nv-select-${props.label}`"
+        v-model="model"
+        :aria-label="props.label"
+        :disabled="disabled"
+      >
+        <option value="">选择数值变量</option>
+        <option v-if="model && !options.some((item) => item.value === model)" :value="model">
+          {{ model }}
+        </option>
+        <option v-for="item in options" :key="item.value" :value="item.value">
+          {{ item.label }}
+        </option>
+      </select>
+    </div>
+  </div>
 </template>
+<style scoped>
+.numeric-variable-inputs {
+  display: grid;
+  gap: 5px;
+}
+</style>

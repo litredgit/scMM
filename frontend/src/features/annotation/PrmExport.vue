@@ -176,10 +176,10 @@ async function download() {
     </fieldset>
     <div class="actions">
       <button
-        class="preview"
         :disabled="
           store.busy || working || !feature || targets.some((row) => row.feature_id === feature)
         "
+        :title="!feature ? '请先在谱图或列表选择一个特征' : ''"
         @click="add"
       >
         添加当前实测特征

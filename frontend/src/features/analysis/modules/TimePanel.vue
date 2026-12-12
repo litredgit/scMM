@@ -62,7 +62,9 @@ const trendFeatures = computed({
         根点依据实验先验明确选择。采集进程、实验时间与伪时间不可混用。每次结果独立命名，不覆盖旧键；改草稿不改已计算结果。
       </p>
       <p v-if="readError" role="alert">{{ readError }}</p>
-      <button class="preview" :disabled="store.busy" @click="load">刷新时间分析状态</button>
+      <div class="actions">
+        <button :disabled="store.busy" @click="load">刷新时间分析状态</button>
+      </div>
       <div class="field-grid">
         <label
           ><FieldLabel
@@ -98,7 +100,7 @@ const trendFeatures = computed({
             v-model="search"
             aria-label="时间根点搜索"
         /></label>
-        <button class="preview" @click="load">搜索稳定细胞 ID</button>
+        <button @click="load">搜索稳定细胞 ID</button>
         <p>
           当前搜索 {{ info?.total_cells ?? 0 }} 个匹配，展示前
           {{ info?.cells.length ?? 0 }} 个；根点按精确 ID 校验。
@@ -204,13 +206,13 @@ const trendFeatures = computed({
               v-model.number="form.seed"
               aria-label="时间分析随机种子"
           /></label>
-          <label
+          <label class="inline-check"
             ><FieldLabel name="缩放扩散成分" help-key="scale_components" /><input
               type="checkbox"
               v-model="form.scale_components"
               aria-label="缩放扩散成分"
           /></label>
-          <label
+          <label class="inline-check"
             ><FieldLabel
               name="固定所选根点"
               help-key="use_early_cell_as_start"
@@ -524,10 +526,7 @@ const trendFeatures = computed({
       >
         计算并应用时间结果
       </button>
-      <p class="muted">
-        同步工程上限为 5000 细胞、500 万当前矩阵/输入表示数值、64 个命名结果和累计 500
-        万结果数值；不是实验推荐阈值。当前在请求内计算，超时不自动重放。
-      </p>
+      <p class="muted">同步计算上限：5000 细胞 / 64 个命名结果；超时不自动重放。</p>
     </CalculationPanel>
     <section id="time-results" class="analysis-visualization task-section">
       <h3>已有时间结果</h3>
@@ -540,42 +539,44 @@ const trendFeatures = computed({
               : '已失效：数据或依赖已改变，需以新名称重算；该结果不可下载。'
         }}
       </p>
-      <label
-        >选择命名结果<select
-          v-model="form.selected_result"
-          aria-label="选择命名时间结果"
-          :disabled="store.busy"
-        >
-          <option value="">选择已有结果</option>
-          <option v-for="row in info?.results" :key="row.key" :value="row.key">
-            {{ row.key }} · {{ row.kind }}{{ row.valid ? '' : '（已失效）' }}
-          </option>
-        </select></label
-      >
-
-      <label v-if="selected?.kind === 'palantir'"
-        >时间图绘图坐标<select
-          v-model="form.plot_coordinate_key"
-          aria-label="时间图绘图坐标"
-          :disabled="store.busy"
-        >
-          <option value="" disabled>明确选择显示坐标</option>
-          <option v-for="key in info?.embeddings" :key="key">{{ key }}</option>
-        </select></label
-      >
-      <label v-if="selected?.kind === 'palantir' && result?.tables.cells">
-        Palantir 着色<select v-model="form.plot_branch" :disabled="store.busy">
-          <option value="">伪时间</option>
-          <option
-            v-for="key in result.tables.cells.columns.filter((field) =>
-              field.startsWith('branch_'),
-            )"
-            :key="key"
+      <div class="field-grid">
+        <label
+          >选择命名结果<select
+            v-model="form.selected_result"
+            aria-label="选择命名时间结果"
+            :disabled="store.busy"
           >
-            {{ key }}
-          </option>
-        </select>
-      </label>
+            <option value="">选择已有结果</option>
+            <option v-for="row in info?.results" :key="row.key" :value="row.key">
+              {{ row.key }} · {{ row.kind }}{{ row.valid ? '' : '（已失效）' }}
+            </option>
+          </select></label
+        >
+
+        <label v-if="selected?.kind === 'palantir'"
+          >时间图绘图坐标<select
+            v-model="form.plot_coordinate_key"
+            aria-label="时间图绘图坐标"
+            :disabled="store.busy"
+          >
+            <option value="" disabled>明确选择显示坐标</option>
+            <option v-for="key in info?.embeddings" :key="key">{{ key }}</option>
+          </select></label
+        >
+        <label v-if="selected?.kind === 'palantir' && result?.tables.cells">
+          Palantir 着色<select v-model="form.plot_branch" :disabled="store.busy">
+            <option value="">伪时间</option>
+            <option
+              v-for="key in result.tables.cells.columns.filter((field) =>
+                field.startsWith('branch_'),
+              )"
+              :key="key"
+            >
+              {{ key }}
+            </option>
+          </select>
+        </label>
+      </div>
       <label v-if="selected?.kind === 'trend_clusters'" class="inline-check">
         <input
           v-model="form.cluster_heatmaps"
@@ -608,7 +609,7 @@ const trendFeatures = computed({
               max="500"
               aria-label="趋势显示特征数"
           /></label>
-          <label
+          <label class="inline-check"
             ><FieldLabel
               name="趋势显示行标准分"
               help-key="display_standardize"
@@ -624,7 +625,6 @@ const trendFeatures = computed({
           读取时间结果表
         </button>
         <button
-          class="primary"
           :disabled="
             store.busy ||
             !selected?.valid ||

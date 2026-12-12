@@ -122,7 +122,11 @@ test('raw plots, spawned cell preview, detached extraction and explicit review',
         .filter({ hasText: /^细胞识别$/ })
         .click()
   await page.getByLabel('cell_min_signal', { exact: true }).fill('0')
+  const appliedThreshold = page.waitForResponse(
+    (r) => r.url().endsWith('/workspace/parameters') && r.request().method() === 'PUT',
+  )
   await page.getByRole('button', { name: '应用参数', exact: true }).click()
+  expect((await appliedThreshold).ok()).toBe(true)
   await panel.getByRole('button', { name: '预览细胞窗口', exact: true }).click()
   await expect(page.getByText('检出 2 个细胞；预览不会直接建立当前数据。')).toBeVisible({
     timeout: 30000,
@@ -256,8 +260,12 @@ test('raw plots, spawned cell preview, detached extraction and explicit review',
   await page.getByRole('button', { name: '比较所选成功样本的 QC', exact: true }).click()
   await page.getByRole('button', { name: '建立当前数据集', exact: true }).click()
   await expect(
-    page.getByText('当前数据集已建立，可进入预处理。项目仍需主动保存。', { exact: true }),
+    page.getByText('当前数据集已建立，可前往特征注释或数据检查。项目仍需主动保存。', {
+      exact: true,
+    }),
   ).toBeVisible()
+  await expect(page.getByRole('link', { name: '进入数据检查 →', exact: true })).toBeVisible()
+  await expect(page.getByRole('link', { name: '前往特征注释 →', exact: true })).toBeVisible()
   await page.getByRole('button', { name: '下载提取原始矩阵 CSV', exact: true }).click()
   await page.getByRole('combobox', { name: '预览细胞' }).selectOption('strongest')
   await page.getByRole('button', { name: '预览 CSV', exact: true }).click()
@@ -355,6 +363,7 @@ test('two completed batches compare without replacing data, link signal axes and
   ).toBe(true)
   await expect(panel.getByText('相同输入身份', { exact: true }).first()).toBeVisible()
   await expect(panel.locator('.js-plotly-plot')).toHaveCount(2)
+  await panel.getByRole('tab', { name: '同一样本信号', exact: true }).click()
   await panel.getByRole('button', { name: '并排查看两批信号', exact: true }).click()
   const signals = panel.locator('.comparison-signals .js-plotly-plot:visible')
   await expect(signals).toHaveCount(2)
@@ -379,7 +388,8 @@ test('two completed batches compare without replacing data, link signal axes and
         ),
     )
     .toEqual([5, 15])
-  await panel.getByRole('button', { name: '下载完整细胞 QC对比 CSV', exact: true }).click()
+  await panel.getByRole('tab', { name: '逐样本 QC', exact: true }).click()
+  await panel.getByRole('button', { name: '下载完整细胞 QC 对比 CSV', exact: true }).click()
   const download = finishExport(page, 'CSV 导出', '下载 CSV')
   expect((await download).suggestedFilename()).toBe('batch-comparison-cells.csv')
   await page.screenshot({ path: test.info().outputPath('batch-comparison.png'), fullPage: true })

@@ -1,6 +1,7 @@
 import { openImageExport, finishExport } from './fixtures'
 import { test, expect, navigate } from './fixtures'
 import { readFile } from 'node:fs/promises'
+import { importDataset } from './support/project'
 
 test.use({ viewport: { width: 1920, height: 1080 } })
 
@@ -197,9 +198,11 @@ test('lipid rules, isotope review, filtered adduct CSV and saved versions', asyn
   await page.getByRole('button', { name: '保存人工指定', exact: true }).click()
   await expect(page.locator('.workspace-feedback[role="status"]')).toHaveText('人工指定已保存。')
   await expect(panel.getByLabel('指定 LMGP01010002 [M+H]+', { exact: true })).not.toBeChecked()
-  await panel.getByText('完整天然同位素关系', { exact: true }).click()
+  await panel.getByRole('tab', { name: /^同位素关系/ }).click()
+  await expect(panel.getByText('完整天然同位素关系', { exact: true })).toBeVisible()
   await panel.getByRole('button', { name: '接受', exact: true }).first().click()
   await expect(panel.getByRole('cell', { name: '接受', exact: true }).first()).toBeVisible()
+  await panel.getByRole('tab', { name: '分类与相关网络图表', exact: true }).click()
   await network.getByLabel('网络 graph', { exact: true }).selectOption('molecule')
   await network.getByRole('button', { name: '应用图表显示', exact: true }).click()
   await expect(network.getByRole('heading', { name: /分子相关网络/ })).toBeVisible()
@@ -239,9 +242,35 @@ test('lipid rules, isotope review, filtered adduct CSV and saved versions', asyn
   await selectFeature('f_h')
   await expect(panel.getByLabel('指定 LMGP01010001 [M+H]+', { exact: true })).toBeChecked()
   await expect(panel.getByLabel('指定 LMGP01010002 [M+H]+', { exact: true })).not.toBeChecked()
-  await panel.getByText('完整天然同位素关系', { exact: true }).click()
+  await panel.getByRole('tab', { name: /^同位素关系/ }).click()
+  await expect(panel.getByText('完整天然同位素关系', { exact: true })).toBeVisible()
   await expect(panel.getByRole('cell', { name: '接受', exact: true }).first()).toBeVisible()
   expect(presentationWrites).toEqual([])
   await expect(page.getByRole('alert')).toHaveCount(0)
   expect(errors).toEqual([])
+})
+
+test('the network remains visible when switching between valid annotation versions', async ({
+  page,
+}) => {
+  await importDataset(page, '注释网络版本切换', 'lipids.h5ad')
+  await navigate(page, '/annotation')
+  const versions = page.getByLabel('脂质查看版本', { exact: true })
+  for (const [index, name] of ['版本甲', '版本乙'].entries()) {
+    await page.getByRole('button', { name: '查找候选', exact: true }).click()
+    await page.getByLabel('脂质版本名称').fill(name)
+    await page.getByRole('button', { name: '运行注释与同位素标记', exact: true }).click()
+    await expect(versions.locator('option')).toHaveCount(index + 2)
+  }
+  const tab = page.getByRole('tab', { name: '分类与相关网络图表', exact: true })
+  await tab.click()
+  const network = page.locator('.lipid-network-panel')
+  await expect(network).toBeVisible()
+  const previous = await versions
+    .locator('option')
+    .filter({ hasText: '版本甲' })
+    .getAttribute('value')
+  await versions.selectOption(previous!)
+  await expect(tab).toHaveAttribute('aria-selected', 'true')
+  await expect(network.getByRole('img', { name: '注释分类饼图' })).toBeVisible()
 })

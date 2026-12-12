@@ -19,17 +19,34 @@ import BatchCorrectionForm from './BatchCorrectionForm.vue'
 import DataViewSelector from '../ions/DataViewSelector.vue'
 const store = useWorkspace()
 const stages = [
-  { key: 'remove_outliers', name: '异常值处理' },
-  { key: 'filter', name: '筛选' },
-  { key: 'impute', name: '零值插补' },
-  { key: 'normalize', name: '归一化' },
-  { key: 'standardize', name: '标准化' },
-  { key: 'transform', name: '数值变换' },
-  { key: 'batch_correction', name: '批次校正' },
-  { key: 'subset', name: '按稳定 ID 取子集' },
-  { key: 'gate', name: '细胞圈门' },
-  { key: 'qc', name: 'QC 检查' },
+  { key: 'remove_outliers', name: '异常值处理', group: 'core', order: 1 },
+  { key: 'filter', name: '筛选', group: 'core', order: 2 },
+  { key: 'impute', name: '零值插补', group: 'core', order: 3 },
+  { key: 'normalize', name: '归一化', group: 'core', order: 4 },
+  { key: 'transform', name: '数值变换', group: 'core', order: 5 },
+  { key: 'standardize', name: '标准化', group: 'core', order: 6 },
+  { key: 'batch_correction', name: '批次校正', group: 'extra', order: 0 },
+  { key: 'subset', name: '按稳定 ID 取子集', group: 'extra', order: 0 },
+  { key: 'gate', name: '细胞圈门', group: 'extra', order: 0 },
+  { key: 'qc', name: 'QC 检查', group: 'extra', order: 0 },
 ]
+const completedOps = computed(() => {
+  const ops = new Set<string>()
+  for (const row of info.value?.history ?? []) {
+    const op = String((row as Record<string, unknown>).operation ?? '')
+    const params = (row as Record<string, unknown>).parameters as
+      Record<string, unknown> | undefined
+    if (op === 'normalize' && params?.method) {
+      const m = String(params.method)
+      if (m === 'log') ops.add('transform')
+      else if (standardizationMethods.includes(m)) ops.add('standardize')
+      else ops.add('normalize')
+    } else if (op) {
+      ops.add(op)
+    }
+  }
+  return ops
+})
 const historyOpen = ref(false)
 const historyPanel = ref<HTMLElement>()
 async function showHistory() {
@@ -341,14 +358,31 @@ useViewState('preprocess', {
     <MethodPanel kind="preprocessing" :info="info" @completed="refresh" />
     <section class="card preprocess-toolbar">
       <div class="actions preprocess-stages" role="group" aria-label="预处理操作">
+        <span class="preprocess-group-label">推荐流程</span>
         <button
-          v-for="step in stages"
+          v-for="step in stages.filter((s) => s.group === 'core')"
           :key="step.key"
           :aria-pressed="operation === step.key"
           :disabled="store.busy"
           @click="operation = step.key"
         >
-          {{ step.name }}
+          {{ step.name
+          }}<span v-if="completedOps.has(step.key)" class="preprocess-done" aria-hidden="true">
+            ✓</span
+          >
+        </button>
+        <span class="preprocess-group-label">扩展</span>
+        <button
+          v-for="step in stages.filter((s) => s.group === 'extra')"
+          :key="step.key"
+          :aria-pressed="operation === step.key"
+          :disabled="store.busy"
+          @click="operation = step.key"
+        >
+          {{ step.name
+          }}<span v-if="completedOps.has(step.key)" class="preprocess-done" aria-hidden="true">
+            ✓</span
+          >
         </button>
       </div>
       <MatrixDownload source="current" embedded compact />
@@ -442,22 +476,9 @@ useViewState('preprocess', {
               :disabled="store.busy"
             />
           </label>
-          <details class="inline-explanation">
-            <summary>查看说明</summary>
-            <p>
-              换行或逗号分隔，至少填写一类；按所列稳定 ID 及顺序构造子集，不使用显示行号或最近
-              m/z。应用会使下游分析失效，完整预处理起点仍可恢复。
-            </p>
-          </details>
         </div>
         <details v-show="hasAdvanced" class="preprocessing-advanced">
           <summary>预处理高级参数</summary>
-          <details class="inline-explanation">
-            <summary>查看说明</summary>
-            <p>
-              仅当前方法使用的字段生效；编辑草稿不计算，生效参数记录在历史中。子采样填整数为数量，带小数点为比例。
-            </p>
-          </details>
           <div class="field-grid">
             <template v-if="matrixTransform">
               <label v-if="method === 'total'"
@@ -577,12 +598,6 @@ useViewState('preprocess', {
             </dl>
           </details>
         </div>
-        <details class="inline-explanation">
-          <summary>查看说明</summary>
-          <p>
-            建议在标准化和插补前筛选。影响检查只计算候选状态，应用后清除下游嵌入、聚类和分析报告。
-          </p>
-        </details>
         <div class="actions">
           <button
             class="preview"
@@ -605,10 +620,6 @@ useViewState('preprocess', {
         <h2>操作前后对比</h2>
         <template v-if="impact">
           <h3>候选数据（尚未应用）</h3>
-          <details class="inline-explanation">
-            <summary>查看说明</summary>
-            <p>操作前为当前矩阵，候选后为本次参数的检查结果；变化 = 候选后 − 操作前。</p>
-          </details>
           <h3>数据规模</h3>
           <DataTableView :table="countTables.totals" />
           <details v-if="countTables.samples.rows.length" class="qc-details">
@@ -617,10 +628,6 @@ useViewState('preprocess', {
           </details>
         </template>
         <template v-else>
-          <details class="inline-explanation">
-            <summary>查看说明</summary>
-            <p>设置上方参数并点击“检查影响”，在此对比操作前与候选后的数量、QC 指标和分布。</p>
-          </details>
           <details class="qc-details">
             <summary>当前来源文件 QC 明细</summary>
             <DataTableView v-if="qc" :table="qc.files" qc />
@@ -717,6 +724,16 @@ useViewState('preprocess', {
   background: #e8f5f2;
   color: var(--teal);
   font-weight: 650;
+}
+.preprocess-group-label {
+  color: var(--muted);
+  font-size: var(--text-small);
+  font-weight: 600;
+  margin: 0 2px;
+}
+.preprocess-done {
+  color: #176647;
+  font-weight: 700;
 }
 .preprocess-toolbar :deep(.matrix-download) {
   display: flex;

@@ -340,16 +340,15 @@ async function reviewOverlay(decision: string) {
                 max="100"
                 step="0.5"
             /></label>
-            <label
-              ><FieldLabel name="离子形式" help-key="species" text="可多选明确的离子形式" /><select
-                v-model="species"
-                aria-label="离子形式"
-                multiple
-                size="5"
-              >
-                <option v-for="row in availableSpecies" :key="row.id">{{ row.id }}</option>
-              </select></label
-            >
+            <div class="field">
+              <FieldLabel name="离子形式" help-key="species" text="可多选明确的离子形式" />
+              <div class="check-list ion-species-list" role="group" aria-label="离子形式">
+                <label v-for="row in availableSpecies" :key="row.id" class="inline-check">
+                  <input type="checkbox" :value="row.id" v-model="species" />
+                  <span>{{ row.id }}</span>
+                </label>
+              </div>
+            </div>
           </div>
           <details>
             <summary>分子式条件同位素证据</summary>
@@ -396,16 +395,15 @@ async function reviewOverlay(decision: string) {
               最高同位素阶数须为 1–10 的整数，有效细胞数须为至少 2 的整数。
             </p>
           </details>
-          <button
-            class="primary"
-            :disabled="store.busy || !root || !validEvidenceLimits"
-            @click="safely(run)"
-          >
-            后台生成候选与解释
-          </button>
-          <p class="muted">
-            化学质量约束优先；跨细胞相关仅作辅助。搜索触限保留未完成状态，不能用于去冗余。
-          </p>
+          <div class="actions">
+            <button
+              class="primary"
+              :disabled="store.busy || !root || !validEvidenceLimits"
+              @click="safely(run)"
+            >
+              后台生成候选与解释
+            </button>
+          </div>
           <div v-for="task in info.tasks" :key="task.id" class="actions">
             <span>
               {{ task.id.slice(0, 8) }} ·
@@ -452,9 +450,15 @@ async function reviewOverlay(decision: string) {
                 <option value="reviews">审阅记录</option>
               </select></label
             >
+            <label v-if="tableKind === 'candidates'"
+              >注释版本
+              <select v-model="annotation">
+                <option v-for="key in localVersions" :key="key">{{ key }}</option>
+              </select>
+            </label>
           </div>
           <div class="actions">
-            <button class="preview" :disabled="store.busy" @click="loadTable">刷新表格</button
+            <button :disabled="store.busy" @click="loadTable">刷新表格</button
             ><button
               class="download"
               :disabled="store.busy || !version"
@@ -545,26 +549,22 @@ async function reviewOverlay(decision: string) {
             </table>
           </div>
           <DataTableView v-else-if="table && tableKind !== 'groups'" :table="table.table" />
-          <label v-if="tableKind === 'candidates'"
-            >注释版本
-            <select v-model="annotation">
-              <option v-for="key in localVersions" :key="key">{{ key }}</option>
-            </select>
-          </label>
           <details v-if="['candidates', 'evidence'].includes(tableKind)">
             <summary>人工审阅当前候选 / 证据</summary>
-            <label
-              >目标<select v-model="overlayTarget">
-                <option
-                  v-for="row in table?.table.rows"
-                  :key="String(row.candidate_id ?? row.evidence_id)"
-                  :value="String(row.candidate_id ?? row.evidence_id)"
-                >
-                  {{ row.name ?? row.kind }} ·
-                  {{ String(row.candidate_id ?? row.evidence_id).slice(0, 8) }}
-                </option>
-              </select></label
-            ><label>审阅理由<input v-model="reason" aria-label="审阅理由" /></label>
+            <div class="field-grid">
+              <label
+                >目标<select v-model="overlayTarget">
+                  <option
+                    v-for="row in table?.table.rows"
+                    :key="String(row.candidate_id ?? row.evidence_id)"
+                    :value="String(row.candidate_id ?? row.evidence_id)"
+                  >
+                    {{ row.name ?? row.kind }} ·
+                    {{ String(row.candidate_id ?? row.evidence_id).slice(0, 8) }}
+                  </option>
+                </select></label
+              ><label>审阅理由<input v-model="reason" aria-label="审阅理由" /></label>
+            </div>
             <div class="actions">
               <button
                 class="primary"
@@ -573,35 +573,55 @@ async function reviewOverlay(decision: string) {
               >
                 接受为审阅声明</button
               ><button
-                class="danger"
                 :disabled="store.busy || !overlayTarget || !reason"
                 @click="reviewOverlay('rejected')"
               >
                 拒绝候选 / 证据
               </button>
             </div>
-            <p class="muted">人工接受不自动授予鉴定等级。鉴定标准和结构层级另行声明。</p>
           </details>
 
-          <div class="actions">
+          <div v-if="table && table.total > 100" class="actions">
             <button :disabled="offset === 0" @click="offset = Math.max(0, offset - 100)">
               上一页</button
-            ><button :disabled="!table || offset + 100 >= table.total" @click="offset += 100">
-              下一页
-            </button>
+            ><button :disabled="offset + 100 >= table.total" @click="offset += 100">下一页</button>
           </div>
-          <div v-if="tableKind === 'groups'" class="group-list" aria-label="候选离子组">
-            <div class="actions">
-              <button
-                v-for="row in table?.table.rows"
-                :key="String(row.ec_id)"
-                @click="chooseGroup(row)"
-              >
-                {{ String(row.feature_ids) }} · {{ String(row.ec_id).slice(0, 8) }}
-              </button>
-            </div>
+          <div v-if="tableKind === 'groups'" class="group-list data-table" aria-label="候选离子组">
+            <table>
+              <thead>
+                <tr>
+                  <th>EC 编号</th>
+                  <th>包含特征</th>
+                  <th>状态</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr
+                  v-for="row in table?.table.rows"
+                  :key="String(row.ec_id)"
+                  :class="{ 'selected-ec-row': groupId === String(row.ec_id) }"
+                >
+                  <td>
+                    <button
+                      class="text-button"
+                      :aria-pressed="groupId === String(row.ec_id)"
+                      @click="chooseGroup(row)"
+                    >
+                      {{ String(row.ec_id).slice(0, 8) }}
+                    </button>
+                  </td>
+                  <td>
+                    {{
+                      parseJson(row.feature_ids, [] as string[]).join('、') ||
+                      String(row.feature_ids)
+                    }}
+                  </td>
+                  <td>{{ row.selection ? '已审阅' : '待审阅' }}</td>
+                </tr>
+              </tbody>
+            </table>
           </div>
-          <div v-if="tableKind === 'groups' || groupId" class="field-grid">
+          <div v-if="tableKind === 'groups' && groupId" class="field-grid">
             <label>候选离子组编号（EC）<input v-model="groupId" aria-label="EC ID" /></label>
             <label title="hypothesis_id：必须明确选择，不默认接受首个解释"
               >离子角色解释<select
@@ -615,8 +635,12 @@ async function reviewOverlay(decision: string) {
                   :key="row.hypothesis_id"
                   :value="row.hypothesis_id"
                 >
-                  {{ row.hypothesis_id.slice(0, 8) }} · {{ JSON.stringify(row.members) }} ·
-                  {{ row.neutral_mass }}
+                  {{ row.hypothesis_id.slice(0, 8) }} · {{ Object.keys(row.members).length }} 峰 ·
+                  {{
+                    row.neutral_mass != null
+                      ? `中性质量 ${Number(row.neutral_mass).toFixed(4)}`
+                      : '无中性质量'
+                  }}
                 </option></select
               ><input v-else v-model="hypothesisId" aria-label="离子角色解释"
             /></label>
@@ -625,7 +649,10 @@ async function reviewOverlay(decision: string) {
             /></label>
             <label>审阅理由<input v-model="reason" aria-label="审阅理由" /></label>
           </div>
-          <div v-if="groupId && groupRelations?.table.rows.length" class="group-relations">
+          <div
+            v-if="tableKind === 'groups' && groupId && groupRelations?.table.rows.length"
+            class="group-relations"
+          >
             <label
               v-for="row in groupRelations.table.rows"
               :key="String(row.relation_id)"
@@ -647,7 +674,7 @@ async function reviewOverlay(decision: string) {
               {{ row.left_species }} / {{ row.right_species }} · z={{ row.charge_magnitude }}
             </label>
           </div>
-          <div v-if="selectedGroup && hypothesisId" class="data-table">
+          <div v-if="tableKind === 'groups' && selectedGroup && hypothesisId" class="data-table">
             <DataTableView
               :table="{
                 columns: ['feature_id', 'species_id', 'isotope_shift', 'charge'],
@@ -661,18 +688,14 @@ async function reviewOverlay(decision: string) {
             />
             <RouterLink to="/annotation/evidence">查看或关联此组的证据 →</RouterLink>
           </div>
-          <div v-if="tableKind === 'groups' || groupId" class="actions">
+          <div v-if="tableKind === 'groups' && groupId" class="actions">
             <button
               class="primary"
               :disabled="store.busy || !groupId || !hypothesisId || !reason"
               @click="acceptGroup('accepted')"
             >
               接受所列关系与此组解释</button
-            ><button
-              class="danger"
-              :disabled="store.busy || !groupId || !reason"
-              @click="acceptGroup('rejected')"
-            >
+            ><button :disabled="store.busy || !groupId || !reason" @click="acceptGroup('rejected')">
               拒绝此组
             </button>
           </div>
@@ -701,5 +724,13 @@ label {
   display: grid;
   gap: 4px;
   margin-bottom: 8px;
+}
+.ion-species-list {
+  max-height: 130px;
+  overflow: auto;
+  padding: 4px 0;
+}
+.selected-ec-row {
+  background: var(--surface-active-teal);
 }
 </style>

@@ -48,54 +48,100 @@ function bound(key: string, index: number, event: Event) {
 <template>
   <details v-if="sample" class="parameter-section">
     <summary>逐文件范围与采集信息</summary>
-    <p>
-      滑块修改正式提取参数，需按页面所选作用域应用；不是原始图的显示缩放。RT 单位为秒，帧号从 0
-      开始并包含 MS2 原始位置。
-    </p>
-    <template v-if="summary"
-      ><div v-for="key in ['rt_range', 'frame_range']" :key="key">
-        <span>{{ key === 'rt_range' ? '保留时间范围（秒）' : '原始帧范围' }}</span
-        ><input
-          v-for="i in [0, 1]"
-          :key="i"
-          type="range"
-          :aria-label="`${key}_slider_${i}`"
-          :min="key === 'rt_range' ? Number(summary.rt_min_seconds ?? 0) : 0"
-          :max="
-            key === 'rt_range'
-              ? Number(summary.rt_max_seconds ?? 0)
-              : Number(summary.scan_count ?? 1) - 1
-          "
-          :step="key === 'rt_range' ? 'any' : 1"
-          :value="
-            (model[key] as number[] | null)?.[i] ??
-            (i === 0
-              ? key === 'rt_range'
-                ? Number(summary.rt_min_seconds ?? 0)
-                : 0
-              : key === 'rt_range'
-                ? Number(summary.rt_max_seconds ?? 0)
+    <template v-if="summary">
+      <div v-for="key in ['rt_range', 'frame_range']" :key="key" class="range-slider-group">
+        <div class="range-slider-head">
+          <span>{{ key === 'rt_range' ? '保留时间范围（秒）' : '原始帧范围' }}</span>
+          <small class="muted">
+            {{
+              (model[key] as number[] | null)?.[0] ??
+              (key === 'rt_range' ? Number(summary.rt_min_seconds ?? 0).toFixed(1) : 0)
+            }}
+            –
+            {{
+              (model[key] as number[] | null)?.[1] ??
+              (key === 'rt_range'
+                ? Number(summary.rt_max_seconds ?? 0).toFixed(1)
                 : Number(summary.scan_count ?? 1) - 1)
-          "
-          :disabled="store.busy"
-          @input="bound(key, i, $event)"
-        /></div
-    ></template>
+            }}
+          </small>
+        </div>
+        <div class="range-sliders">
+          <input
+            v-for="i in [0, 1]"
+            :key="i"
+            type="range"
+            :aria-label="`${key}_slider_${i}`"
+            :min="key === 'rt_range' ? Number(summary.rt_min_seconds ?? 0) : 0"
+            :max="
+              key === 'rt_range'
+                ? Number(summary.rt_max_seconds ?? 0)
+                : Number(summary.scan_count ?? 1) - 1
+            "
+            :step="key === 'rt_range' ? 'any' : 1"
+            :value="
+              (model[key] as number[] | null)?.[i] ??
+              (i === 0
+                ? key === 'rt_range'
+                  ? Number(summary.rt_min_seconds ?? 0)
+                  : 0
+                : key === 'rt_range'
+                  ? Number(summary.rt_max_seconds ?? 0)
+                  : Number(summary.scan_count ?? 1) - 1)
+            "
+            :disabled="store.busy"
+            @input="bound(key, i, $event)"
+          />
+        </div>
+      </div>
+    </template>
     <p v-if="summary" class="muted">
-      原始检测范围 {{ Number(summary.mz_min).toFixed(4) }}–{{
-        Number(summary.mz_max).toFixed(4)
+      原始检测 {{ Number(summary.mz_min).toFixed(4) }}–{{ Number(summary.mz_max).toFixed(4) }} m/z ·
+      当前表单
+      {{ model.mz_min != null && model.mz_min !== '' ? Number(model.mz_min).toFixed(4) : '—' }}–{{
+        model.mz_max != null && model.mz_max !== '' ? Number(model.mz_max).toFixed(4) : '—'
       }}
-      m/z；当前表单 {{ Number(model.mz_min).toFixed(4) }}–{{ Number(model.mz_max).toFixed(4) }}
-      m/z。重新检测按最近的 50 倍数填入表单，应用后才生效。
+      m/z
     </p>
-    <button class="preview" :disabled="store.busy || !summary" @click="detect">
-      重新检测 m/z 范围
-    </button>
-    <button class="preview" :disabled="store.busy" @click="read">读取采集信息</button
-    ><template v-if="hints"
-      ><p>采集质量窗：{{ hints.windows.map((v) => v.join('–')).join('；') || '未读取到' }} m/z</p>
-      <p>分辨率记录值：{{ hints.resolutions.join('、') || '未读取到' }}</p>
-      <p>{{ hints.note }}</p></template
-    >
+    <div class="actions">
+      <button
+        :disabled="store.busy || !summary"
+        :title="!summary ? '请先打开原始文件' : ''"
+        @click="detect"
+      >
+        重新检测 m/z 范围
+      </button>
+      <button :disabled="store.busy" @click="read">读取采集信息</button>
+    </div>
+    <dl v-if="hints" class="detail-list">
+      <div>
+        <dt>采集质量窗</dt>
+        <dd>{{ hints.windows.map((v) => v.join('–')).join('；') || '未读取到' }} m/z</dd>
+      </div>
+      <div>
+        <dt>分辨率记录值</dt>
+        <dd>{{ hints.resolutions.join('、') || '未读取到' }}</dd>
+      </div>
+      <div v-if="hints.note">
+        <dt>说明</dt>
+        <dd>{{ hints.note }}</dd>
+      </div>
+    </dl>
   </details>
 </template>
+<style scoped>
+.range-slider-group {
+  margin: 8px 0;
+}
+.range-slider-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  margin-bottom: 4px;
+}
+.range-sliders {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+</style>

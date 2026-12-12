@@ -161,15 +161,14 @@ test('current report downloads contain a PDF and portable numeric attachments', 
 }) => {
   await importData(page, '当前报告导出')
   await navigate(page, '/results')
-  await page.getByLabel('下载内容', { exact: true }).selectOption('quality_pdf')
-  await expect(page.getByLabel('下载文件名', { exact: true })).toHaveValue('current_qc.pdf')
   const pdfDownload = page.waitForEvent('download')
-  await page.getByRole('button', { name: '下载完整结果', exact: true }).click()
+  await page.getByRole('button', { name: '下载 当前数据 QC 摘要', exact: true }).click()
   const pdf = await pdfDownload
   expect(pdf.suggestedFilename()).toBe('current_qc.pdf')
   expect((await readFile((await pdf.path())!)).subarray(0, 5).toString()).toBe('%PDF-')
-  await page.getByLabel('下载内容', { exact: true }).selectOption('report_zip')
-  await page.getByRole('button', { name: 'CSV 导出', exact: true }).click()
+  await page
+    .getByRole('button', { name: '下载 完整分析报告包（含 PDF 与完整表）', exact: true })
+    .click()
   const zipDownload = finishExport(page, 'CSV 导出', '下载归档')
   const zip = await zipDownload
   expect(zip.suggestedFilename()).toBe('current_analysis_report.zip')

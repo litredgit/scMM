@@ -97,6 +97,7 @@ export function plotHeight(
   width: number,
   spectrum: boolean,
 ) {
+  if (name === 'annotation-spectrum') return Math.max(350, Math.min(400, width * 0.7))
   if (spectrum && width < 680) return 560
   if (figure.layout.yaxis2 && (kind === 'cells' || name.includes('signal')))
     return Math.max(560, Math.min(760, width * 0.9))

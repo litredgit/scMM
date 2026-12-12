@@ -65,15 +65,29 @@ watch(
   },
   { deep: true },
 )
-const ready = computed(
-  () =>
-    props.sample &&
-    props.opened === props.sample &&
-    options.value.signal &&
-    options.value.baseline &&
-    (options.value.baseline !== 'median' ||
-      (Number.isInteger(options.value.window) && Number(options.value.window) >= 3)),
-)
+const disabledReason = computed(() => {
+  if (store.busy) return '当前有任务运行'
+  if (!props.sample || props.opened !== props.sample) return '请先打开当前样本'
+  if (!options.value.signal) return '请选择诊断信号'
+  if (
+    options.value.signal === 'eic' &&
+    !options.value.references.split(/[,，\s]+/).filter(Boolean).length
+  )
+    return 'EIC 诊断需填写参考 m/z'
+  if (!options.value.baseline) return '请选择基线方法'
+  if (
+    options.value.baseline === 'median' &&
+    (!Number.isInteger(options.value.window) ||
+      Number(options.value.window) < 3 ||
+      Number(options.value.window) > 1001 ||
+      Number(options.value.window) % 2 === 0)
+  )
+    return '中位数窗口须为 3–1001 之间的奇数'
+  if ((options.value.rt_min === '') !== (options.value.rt_max === ''))
+    return '请同时填写诊断 RT 起点和终点'
+  return ''
+})
+const ready = computed(() => !disabledReason.value)
 async function diagnose() {
   const capture = identity.value,
     token = ++generation
@@ -247,25 +261,28 @@ useViewState('rawDiagnostic', { options })
             step="any"
             :disabled="store.busy"
         /></label>
-        <label title="max_iter：峰重构迭代上限，1–1000。"
-          >峰重构最大迭代<input
+        <label
+          ><FieldLabel name="峰重构最大迭代" text="峰重构迭代上限，1–1000。" /><input
             v-model.number="options.max_iter"
+            aria-label="峰重构最大迭代"
             type="number"
             min="1"
             max="1000"
             :disabled="store.busy"
         /></label>
-        <label title="rank_tol：秩一交替迭代的向量变化绝对容差，正数。"
-          >秩一收敛容差<input
+        <label
+          ><FieldLabel name="秩一收敛容差" text="秩一交替迭代的向量变化绝对容差，正数。" /><input
             v-model.number="options.rank_tol"
+            aria-label="秩一收敛容差"
             type="number"
             min="0"
             step="any"
             :disabled="store.busy"
         /></label>
-        <label title="rank_max_iter：秩一近似迭代上限，1–1000。"
-          >秩一最大迭代<input
+        <label
+          ><FieldLabel name="秩一最大迭代" text="秩一近似迭代上限，1–1000。" /><input
             v-model.number="options.rank_max_iter"
+            aria-label="秩一最大迭代"
             type="number"
             min="1"
             max="1000"
@@ -273,22 +290,23 @@ useViewState('rawDiagnostic', { options })
         /></label>
       </div>
     </details>
-    <button
-      class="preview"
-      :disabled="store.busy || !ready"
-      :title="
-        !ready ? '请先打开当前样本并填写有效的基线/窗口参数' : store.busy ? '当前有任务运行' : ''
-      "
-      @click="diagnose"
-    >
-      运行信号诊断
-    </button>
-    <p class="muted">
-      迭代噪声估计与残差标准差不同，不作为提取
-      SNR、空白对照或置信区间。秩一近似不保证全局最优。完整输入、基线、重构、残差与噪声表随图下载，表格仅预览前
-      200 行。
-    </p>
-    <CellWindowPlot v-if="result" :figure="result.figure" name="raw-signal-diagnostic" />
-    <DataTableView v-if="result" :table="result.table" />
+    <div class="actions">
+      <button
+        class="preview"
+        :disabled="store.busy || !ready"
+        :title="disabledReason"
+        @click="diagnose"
+      >
+        运行信号诊断
+      </button>
+      <span v-if="disabledReason" class="muted">{{ disabledReason }}</span>
+    </div>
+    <template v-if="result">
+      <p class="muted">
+        迭代噪声估计不作为提取 SNR 或空白对照；表格仅预览前 200 行，完整数据随图下载。
+      </p>
+      <CellWindowPlot :figure="result.figure" name="raw-signal-diagnostic" />
+      <DataTableView :table="result.table" />
+    </template>
   </details>
 </template>

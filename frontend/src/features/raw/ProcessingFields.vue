@@ -40,6 +40,7 @@ function updateMass(key: string, value: number | null) {
 function inputWidth(key: string) {
   if (['ref_mz', 'mz_min', 'mz_max'].includes(key)) return '112px'
   if (key === 'reference_mz' || key === 'reference_mode') return '220px'
+  if (key === 'eic_method') return '180px'
   if (key === 'rt_range') return '82px'
   if (key === 'frame_range') return '88px'
   if (/snr|signal|intensity/.test(key)) return '86px'
@@ -69,6 +70,8 @@ function unit(key: string) {
   if (['ref_mz', 'reference_mz', 'mz_min', 'mz_max'].includes(key)) return 'm/z'
   if (key.includes('ppm')) return 'ppm'
   if (['baseline_filter_size', 'noise_window'].includes(key)) return '扫描数'
+  if (key === 'frame_range') return '帧'
+  if (key === 'n_jobs') return '线程'
   if (key === 'max_zero_frac') return '0–1'
   if (key === 'rt_range') return 's'
   return ''
@@ -108,13 +111,21 @@ function unit(key: string) {
           <span class="parameter-input">
             <template v-if="key === 'rt_range' || key === 'frame_range'">
               <ScientificInput
-                v-for="i in [0, 1]"
-                :key="i"
-                :model-value="rangeValue(key, i)"
+                :model-value="rangeValue(key, 0)"
                 :decimals="key === 'rt_range' ? 1 : 0"
-                :aria-label="fieldId(`${key}_${i}`)"
+                :aria-label="fieldId(`${key}_0`)"
+                placeholder="起始"
                 :disabled="disabled"
-                @update:model-value="(value) => rangeNumber(key, i, value)"
+                @update:model-value="(value) => rangeNumber(key, 0, value)"
+              />
+              <span class="range-sep">–</span>
+              <ScientificInput
+                :model-value="rangeValue(key, 1)"
+                :decimals="key === 'rt_range' ? 1 : 0"
+                :aria-label="fieldId(`${key}_1`)"
+                placeholder="结束"
+                :disabled="disabled"
+                @update:model-value="(value) => rangeNumber(key, 1, value)"
               />
             </template>
             <select

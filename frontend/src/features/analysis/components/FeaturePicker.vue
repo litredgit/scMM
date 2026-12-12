@@ -92,9 +92,8 @@ function move(index: number, delta: number) {
 useViewState('violin-picker', { query, sort, descending, offset, labels })
 </script>
 <template>
-  <section class="feature-picker" aria-label="小提琴特征选择">
-    <h3>选择小提琴特征</h3>
-    <p class="muted">点击火山图中的点，或搜索后勾选；最多 12 个，完成选择后点击绘图。</p>
+  <section class="feature-picker" aria-label="特征选择">
+    <h3>已选特征（跨图共用）</h3>
     <div class="field-grid">
       <label class="field"
         >搜索特征<input
@@ -117,13 +116,16 @@ useViewState('violin-picker', { query, sort, descending, offset, labels })
         </select></label
       >
     </div>
-    <p role="status">
-      已选 {{ selected.length }} / 12 个特征{{
-        selected.length === 12 ? '，已达上限；移除后可继续选择' : ''
-      }}
-    </p>
-    <ol class="selected-features">
-      <li v-for="(id, i) in selected" :key="id">
+    <div class="actions picker-selected-bar">
+      <span role="status">
+        已选 {{ selected.length }} / 12 个特征{{ selected.length === 12 ? '（已达上限）' : '' }}
+      </span>
+      <button class="restore" :disabled="!selected.length || store.busy" @click="selected = []">
+        清空已选特征
+      </button>
+    </div>
+    <ol v-if="selected.length" class="selected-features chip-list">
+      <li v-for="(id, i) in selected" :key="id" class="chip-item">
         <span>{{ labels[id] || id }}</span>
         <button
           :aria-label="`上移特征 ${id}`"
@@ -139,14 +141,9 @@ useViewState('violin-picker', { query, sort, descending, offset, labels })
         >
           ↓
         </button>
-        <button :aria-label="`移除特征 ${id}`" :disabled="store.busy" @click="toggle(id)">
-          移除
-        </button>
+        <button :aria-label="`移除特征 ${id}`" :disabled="store.busy" @click="toggle(id)">×</button>
       </li>
     </ol>
-    <button class="restore" :disabled="!selected.length || store.busy" @click="selected = []">
-      清空已选特征
-    </button>
     <div class="feature-choices" :aria-busy="loading">
       <label v-for="row in rows" :key="row.value"
         ><input
@@ -197,15 +194,11 @@ useViewState('violin-picker', { query, sort, descending, offset, labels })
   flex-shrink: 0;
 }
 .selected-features {
-  padding-left: 22px;
+  margin: 4px 0 8px;
+  padding: 0;
+  list-style: none;
 }
-.selected-features li {
-  margin: 8px 0;
-  overflow-wrap: anywhere;
-}
-.selected-features button {
-  min-height: 30px;
-  padding: 2px 8px;
-  margin-left: 6px;
+.picker-selected-bar {
+  margin: 4px 0;
 }
 </style>

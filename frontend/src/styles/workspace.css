@@ -255,11 +255,11 @@
 }
 .analysis-page .analysis-module-split:has(> .parameters-pinned) {
   display: grid;
-  grid-template-columns: minmax(260px, 0.7fr) minmax(0, 1.8fr);
+  grid-template-columns: minmax(320px, 370px) minmax(0, 1fr);
   align-items: start;
 }
 .parameters-pinned .field-grid {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
 }
 .main-shell.assistant-expanded .analysis-page .analysis-module-split:has(> .parameters-pinned) {
   grid-template-columns: minmax(0, 1fr);
@@ -321,7 +321,7 @@
   width: 100%;
 }
 .analysis-page .analysis-module-split:has(> .section-nav):has(> .parameters-pinned) {
-  grid-template-columns: minmax(260px, 0.7fr) minmax(0, 1.8fr);
+  grid-template-columns: minmax(320px, 370px) minmax(0, 1fr);
 }
 .analysis-module-split > .section-nav {
   grid-column: 1 / -1;
@@ -477,8 +477,35 @@
   font-size: var(--text-small);
 }
 .page-overview {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 14px;
   justify-content: space-between;
-  margin-bottom: 8px;
+  margin-bottom: 10px;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--control-radius);
+  background: var(--surface);
+  color: var(--muted);
+  font-size: var(--text-small);
+}
+.step-banner {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text);
+  font-size: var(--text-body);
+}
+.step-banner-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--surface-active-teal);
+  color: var(--teal);
+  font-size: var(--text-small);
+  font-weight: 600;
 }
 .workspace-path a:hover,
 .page-overview summary:hover {
@@ -593,6 +620,8 @@
   display: none;
 }
 .raw-parameter-panel .parameter-state {
+  /* Reserve the wrapped draft message before a numeric field commits on blur. */
+  min-block-size: calc(2lh + 12px);
   padding: 6px 8px;
   margin: 6px 0;
 }
@@ -639,8 +668,8 @@
 }
 
 .analysis-calculation .field-grid {
-  grid-template-columns: repeat(auto-fit, minmax(120px, 180px));
-  gap: 8px 10px;
+  grid-template-columns: repeat(auto-fit, minmax(155px, 1fr));
+  gap: 8px 12px;
 }
 .analysis-calculation .actions {
   margin-top: 8px;

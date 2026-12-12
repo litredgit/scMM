@@ -86,7 +86,9 @@ useViewState('cell-spectra', { source, normalization, mirror, average })
         </select></label
       >
     </div>
-    <button class="preview" :disabled="store.busy" @click="draw">查看质谱</button>
+    <div class="actions">
+      <button class="preview" :disabled="store.busy" @click="draw">查看质谱</button>
+    </div>
     <p v-if="stale" class="state-note" role="status">
       谱图显示设置已变更，点击“查看质谱”更新当前图形。
     </p>

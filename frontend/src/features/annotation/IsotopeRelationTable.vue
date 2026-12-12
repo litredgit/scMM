@@ -34,7 +34,7 @@ function toggleExpanded(id: string) {
 </script>
 
 <template>
-  <details class="isotope-table">
+  <details class="isotope-table" open>
     <summary>完整天然同位素关系</summary>
     <div class="field-grid table-sorting">
       <label

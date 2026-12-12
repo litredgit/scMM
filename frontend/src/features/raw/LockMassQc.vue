@@ -45,76 +45,111 @@ async function draw() {
   )
   if (accept() && result) figure.value = result.value
 }
+const disabledReason = computed(() => {
+  if (store.busy) return '当前有任务运行'
+  if (!masses.value.length) return '请先输入至少一个锁离子 m/z'
+  if (masses.value.length > 12 || masses.value.some((mass) => !Number.isFinite(mass) || mass <= 0))
+    return '锁离子须为 1–12 个正数 m/z'
+  if (typeof hits.value !== 'number' || !Number.isInteger(hits.value) || hits.value < 1)
+    return '最少达成一致离子数须为正整数'
+  if (masses.value.length < hits.value) return '锁离子数量少于最少一致离子数'
+  if (
+    typeof search.value !== 'number' ||
+    !Number.isFinite(search.value) ||
+    search.value <= 0 ||
+    search.value > 200
+  )
+    return '搜索容差须在 0.01–200 ppm 之间'
+  if (
+    typeof agreement.value !== 'number' ||
+    !Number.isFinite(agreement.value) ||
+    agreement.value < 0 ||
+    agreement.value > 50
+  )
+    return '一致性容差须在 0–50 ppm 之间'
+  if (
+    typeof intensity.value !== 'number' ||
+    !Number.isFinite(intensity.value) ||
+    intensity.value < 0
+  )
+    return '最低峰高不能为负'
+  if ((start.value === '') !== (end.value === '')) return '请同时填写起始和结束 RT'
+  if (
+    start.value !== '' &&
+    end.value !== '' &&
+    (!Number.isFinite(start.value) || !Number.isFinite(end.value) || start.value >= end.value)
+  )
+    return '结束 RT 须大于起始 RT'
+  return ''
+})
 </script>
 <template>
   <details v-if="sample" class="card">
     <summary>Lock mass 质控</summary>
-    <p>填写已知锁离子，查看匹配覆盖率、偏差和候选校正残差。此操作只生成诊断图。</p>
-    <fieldset class="field-grid" :disabled="store.busy">
-      <label>锁离子 m/z<input v-model="target" placeholder="逗号分隔" /></label>
+    <div class="field-grid">
       <label
-        >搜索容差（ppm）<input
+        ><FieldLabel name="锁离子 m/z" text="填写已知参考锁离子 m/z，逗号分隔。" /><input
+          v-model="target"
+          placeholder="逗号分隔"
+          :disabled="store.busy"
+      /></label>
+      <label
+        ><FieldLabel name="搜索容差（ppm）" /><input
           v-model.number="search"
           type="number"
           min="0.01"
           max="200"
           step="any"
+          :disabled="store.busy"
       /></label>
       <label
-        >一致性容差（ppm）<input
+        ><FieldLabel name="一致性容差（ppm）" /><input
           v-model.number="agreement"
           type="number"
           min="0"
           max="50"
           step="any"
+          :disabled="store.busy"
       /></label>
       <label
-        >最少达成一致的离子数<input v-model.number="hits" type="number" min="1" max="12"
+        ><FieldLabel name="最少达成一致的离子数" /><input
+          v-model.number="hits"
+          type="number"
+          min="1"
+          max="12"
+          :disabled="store.busy"
       /></label>
-      <label>最低峰高<input v-model.number="intensity" type="number" min="0" step="any" /></label>
-      <label>起始 RT（秒）<input v-model.number="start" type="number" min="0" step="any" /></label>
-      <label>结束 RT（秒）<input v-model.number="end" type="number" min="0" step="any" /></label>
-    </fieldset>
-    <button
-      class="primary"
-      :disabled="
-        store.busy ||
-        !masses.length ||
-        typeof hits !== 'number' ||
-        !Number.isInteger(hits) ||
-        hits < 1 ||
-        masses.length < hits ||
-        masses.length > 12 ||
-        masses.some((mass) => !Number.isFinite(mass) || mass <= 0) ||
-        typeof search !== 'number' ||
-        !Number.isFinite(search) ||
-        search <= 0 ||
-        search > 200 ||
-        typeof agreement !== 'number' ||
-        !Number.isFinite(agreement) ||
-        agreement < 0 ||
-        agreement > 50 ||
-        typeof intensity !== 'number' ||
-        !Number.isFinite(intensity) ||
-        intensity < 0 ||
-        (start === '') !== (end === '') ||
-        (start !== '' &&
-          end !== '' &&
-          (!Number.isFinite(start) || !Number.isFinite(end) || start >= end))
-      "
-      :title="
-        !masses.length
-          ? '请先输入至少一个锁离子 m/z'
-          : masses.length < hits
-            ? '锁离子数量少于最少一致离子数'
-            : store.busy
-              ? '当前有任务运行'
-              : '请检查容差与 RT 范围设置'
-      "
-      @click="draw"
-    >
-      计算质量偏差
-    </button>
+      <label
+        ><FieldLabel name="最低峰高" /><input
+          v-model.number="intensity"
+          type="number"
+          min="0"
+          step="any"
+          :disabled="store.busy"
+      /></label>
+      <label
+        ><FieldLabel name="起始 RT（秒）" /><input
+          v-model.number="start"
+          type="number"
+          min="0"
+          step="any"
+          :disabled="store.busy"
+      /></label>
+      <label
+        ><FieldLabel name="结束 RT（秒）" /><input
+          v-model.number="end"
+          type="number"
+          min="0"
+          step="any"
+          :disabled="store.busy"
+      /></label>
+    </div>
+    <div class="actions">
+      <button class="preview" :disabled="!!disabledReason" :title="disabledReason" @click="draw">
+        计算质量偏差
+      </button>
+      <span v-if="disabledReason" class="muted">{{ disabledReason }}</span>
+    </div>
     <PlotView v-if="figure" :figure="figure" name="lockmass-qc" />
   </details>
 </template>

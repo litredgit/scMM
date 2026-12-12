@@ -47,10 +47,15 @@ function toggleGroups() {
 <template>
   <section class="module-home">
     <MethodPanel v-if="source" kind="annotation" :source="source.id" @completed="annotationRun++" />
-    <LipidPanel v-if="source" :source="source" :refresh-signal="annotationRun">
+    <LipidPanel
+      v-if="source"
+      :source="source"
+      :refresh-signal="annotationRun"
+      :groups-open="groupsOpen"
+      @close-groups="groupsOpen = false"
+    >
       <template #grouping-action>
         <button
-          class="preview"
           :aria-expanded="groupsOpen"
           :disabled="!source.quantitation_available"
           :title="source.quantitation_available ? '' : '需要测量定量矩阵'"
@@ -77,7 +82,7 @@ function toggleGroups() {
         </details>
       </template>
       <template #group-relations>
-        <button class="preview" :disabled="!source.quantitation_available" @click="toggleGroups">
+        <button :disabled="!source.quantitation_available" @click="toggleGroups">
           {{ groupsOpen ? '收起离子组审核' : '查看离子组审核' }}
         </button>
       </template>

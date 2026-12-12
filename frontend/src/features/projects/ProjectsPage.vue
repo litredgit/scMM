@@ -130,7 +130,6 @@ function date(value: string) {
           <input v-model="search" aria-label="搜索项目" placeholder="搜索项目名称或备注" /><button
             @click="load"
             :disabled="store.busy || loading"
-            class="preview"
           >
             刷新
           </button>
@@ -198,7 +197,9 @@ function date(value: string) {
               </td>
               <td>
                 <div class="project-row-actions">
-                  <button :disabled="store.busy" @click="open(item.path)">打开项目 →</button>
+                  <button class="open-project-btn" :disabled="store.busy" @click="open(item.path)">
+                    打开项目 →
+                  </button>
                   <TrashAction
                     :path="item.path"
                     :disabled="item.path === store.project?.path"
@@ -304,5 +305,13 @@ function date(value: string) {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
+}
+.open-project-btn {
+  border-color: var(--border-active-teal);
+  color: var(--teal);
+  font-weight: 600;
+}
+.open-project-btn:hover:not(:disabled) {
+  background: var(--surface-active-teal);
 }
 </style>

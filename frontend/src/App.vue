@@ -452,13 +452,14 @@ async function openDiskProject() {
             class="module-steps"
           >
             <RouterLink
-              v-for="step in module.steps"
+              v-for="(step, idx) in module.steps"
               :key="step.path"
               :class="{
                 'current-step': route.path === step.path,
                 'step-completed': stepCompleted(step.path),
               }"
               :to="step.path"
+              ><span class="nav-step-num">{{ idx + 1 }}</span
               >{{ step.name
               }}<small v-if="step.path === '/extraction'" class="nav-step-state">{{
                 extractionStatus
@@ -538,16 +539,17 @@ async function openDiskProject() {
           >
             {{ store.busy ? '正在处理…' : '保存项目' }}
           </button>
-          <button
-            v-if="store.project"
-            :disabled="store.busy"
-            @click="store.mutate('/project/close')"
-          >
-            关闭项目
-          </button>
           <div class="topbar-utilities">
             <DocumentationPanel :page="route.path" />
             <AssistantPanel v-if="route.meta.assistantPage" @update:open="assistantOpen = $event" />
+            <button
+              v-if="store.project"
+              class="topbar-close-btn"
+              :disabled="store.busy"
+              @click="store.mutate('/project/close')"
+            >
+              关闭项目
+            </button>
             <details class="account-menu" :key="route.path">
               <summary>{{ auth.user.username }} · 账号</summary>
               <div class="account-menu-body">
@@ -606,13 +608,12 @@ async function openDiskProject() {
               }}</RouterLink>
               <strong v-else>{{ activeModule.name }}</strong>
             </div>
-            <details :key="route.path">
-              <summary>使用说明</summary>
-              <div class="page-guide">
-                <strong>{{ pageGuide[0] }}</strong>
-                <p>{{ pageGuide[1] }}</p>
-              </div>
-            </details>
+            <div class="step-banner" role="note">
+              <span v-if="stepIndex >= 0" class="step-banner-badge">
+                步骤 {{ stepIndex + 1 }}/{{ workflow.length }}
+              </span>
+              <span>{{ pageGuide[0] }}</span>
+            </div>
           </section>
           <RouterView v-slot="{ Component }">
             <KeepAlive :key="viewGeneration" :max="8">

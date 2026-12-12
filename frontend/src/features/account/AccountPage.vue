@@ -161,7 +161,7 @@ onActivated(refresh)
         <h3>一次性登录凭据</h3>
         <p>24 小时内有效，首次登录后设置密码。请通过可信渠道交给对应用户；关闭后不再显示。</p>
         <label>一次性凭据<input :value="credential" readonly autocomplete="off" /></label>
-        <button @click="credential = ''" class="preview">关闭凭据显示</button>
+        <button @click="credential = ''">关闭凭据显示</button>
       </div>
       <div class="card table-scroll">
         <h2>团队账号</h2>

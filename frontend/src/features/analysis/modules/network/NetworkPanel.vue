@@ -12,10 +12,9 @@ const { network, legend, store, info, tab, figures, has, execute, loadWithPlot }
   <div class="card analysis-module-split">
     <CalculationPanel :has-result="!!figures.network_plot">
       <h2>特征相关网络</h2>
-      <h3>输入与参数</h3>
       <div class="field-grid">
         <label
-          ><FieldLabel name="layer" /><select
+          ><FieldLabel name="强度层" help-key="layer" /><select
             aria-label="layer"
             v-model="network.layer"
             :disabled="store.busy"
@@ -25,7 +24,7 @@ const { network, legend, store, info, tab, figures, has, execute, loadWithPlot }
           </select></label
         >
         <label
-          ><FieldLabel name="network_method" /><select
+          ><FieldLabel name="相关系数" help-key="network_method" /><select
             aria-label="network_method"
             v-model="network.method"
             :disabled="store.busy"
@@ -35,7 +34,7 @@ const { network, legend, store, info, tab, figures, has, execute, loadWithPlot }
             <option value="kendall">Kendall τ 相关</option>
           </select></label
         ><label
-          ><FieldLabel name="network_threshold" /><input
+          ><FieldLabel name="最小绝对相关系数" help-key="network_threshold" /><input
             aria-label="network_threshold"
             v-model.number="network.min_abs_correlation"
             type="number"
@@ -44,7 +43,7 @@ const { network, legend, store, info, tab, figures, has, execute, loadWithPlot }
             step="any"
             :disabled="store.busy" /></label
         ><label
-          ><FieldLabel name="network_top_features" /><input
+          ><FieldLabel name="最大特征数" help-key="network_top_features" /><input
             aria-label="network_top_features"
             v-model.number="network.top_features"
             type="number"
@@ -53,12 +52,10 @@ const { network, legend, store, info, tab, figures, has, execute, loadWithPlot }
             :disabled="store.busy"
         /></label>
       </div>
-      <p class="muted">按方差筛选特征；相关不代表因果，也不是轨迹分析。</p>
       <div class="actions">
         <button class="primary" :disabled="store.busy" @click="execute('network', { ...network })">
           计算相关网络</button
         ><button
-          class="preview"
           v-if="has('network')"
           :disabled="store.busy"
           @click="loadWithPlot('network', 'network_plot')"
@@ -69,13 +66,15 @@ const { network, legend, store, info, tab, figures, has, execute, loadWithPlot }
       <OperationFeedback :labels="['相关网络', '绘制图形']" />
     </CalculationPanel>
     <section class="analysis-visualization">
-      <h3>图表与报告</h3>
       <PlotView
         v-if="figures.network_plot && tab === 'network'"
         :figure="figures.network_plot"
         :legend="legend"
         name="network"
-      /><ResultTable name="network" />
+      /><ResultTable v-if="has('network')" name="network" />
+      <p v-else-if="!figures.network_plot" class="empty-state muted">
+        设置相关阈值与特征上限后点击「计算相关网络」。
+      </p>
     </section>
   </div>
 </template>

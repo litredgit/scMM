@@ -147,8 +147,8 @@ test('feature-only annotation import cannot enable quantitative statistics', asy
     if (request.url().endsWith('/api/v1/workspace/analysis')) stats.push(request.url())
   })
   await navigate(page, '/results')
-  await expect(page.getByLabel('下载内容', { exact: true })).toHaveValue('snapshot')
-  await expect(page.getByRole('option', { name: '当前矩阵 CSV' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: '下载 上次保存快照', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: /^下载 当前定量矩阵/ })).toHaveCount(0)
   await expect(page.getByRole('button', { name: '导出当前 H5AD（不覆盖）' })).toBeEnabled()
   await expect(page.getByRole('alert')).toHaveCount(0)
   expect(stats).toEqual([])
@@ -194,7 +194,7 @@ test('mass spectrum controls preserve source values while changing display and v
   ).toBe(source)
   await plot
     .locator('summary')
-    .filter({ hasText: /^峰标签$/ })
+    .filter({ hasText: /^峰顶标注$/ })
     .click()
   await expect
     .poll(() =>
@@ -275,6 +275,10 @@ test('project drafts survive workspace refresh and saving does not apply them', 
   await page.goto('/')
   await page.getByLabel('项目名称', { exact: true }).fill('草稿状态')
   await page.getByRole('button', { name: '创建并添加样本' }).click()
+  await page
+    .locator('summary')
+    .filter({ hasText: /项目信息 · 草稿状态/ })
+    .click()
   await page.getByLabel('项目备注', { exact: true }).fill('尚未应用的说明')
   await expect(page.locator('.draft-state')).toContainText('项目信息')
   await page.getByRole('button', { name: '保存项目', exact: true }).click()

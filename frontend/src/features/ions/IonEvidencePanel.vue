@@ -74,40 +74,43 @@ async function saveAssertion() {
         <label>结构层级<input v-model="structure" /></label>
         <label>适用范围<input v-model="scope" /></label>
         <label>采用的判据<textarea v-model="criteria" rows="2" /></label>
-        <label
-          >已导入证据<select v-model="evidenceIds" multiple>
-            <option v-for="item in info.evidence" :key="item.id" :value="item.id">
-              {{ item.label }} · {{ item.id.slice(0, 8) }}
-            </option>
-          </select></label
-        >
+        <div class="field">
+          <span>已导入证据</span>
+          <div class="check-list" role="group" aria-label="已导入证据">
+            <label v-for="item in info.evidence" :key="item.id" class="inline-check">
+              <input type="checkbox" :value="item.id" v-model="evidenceIds" />
+              <span>{{ item.label }} · {{ item.id.slice(0, 8) }}</span>
+            </label>
+          </div>
+        </div>
       </div>
-      <p class="muted">由审核人声明，保留标准版本、判据、作用域和证据引用。</p>
-      <button
-        class="save"
-        :disabled="
-          store.busy ||
-          !target ||
-          !version.trim() ||
-          !level.trim() ||
-          !criteria.trim() ||
-          !scope.trim() ||
-          !evidenceIds.length
-        "
-        :title="
-          !target ||
-          !version.trim() ||
-          !level.trim() ||
-          !criteria.trim() ||
-          !scope.trim() ||
-          !evidenceIds.length
-            ? '请填写目标、版本、等级、判据、适用范围并选择至少一条已导入证据'
-            : undefined
-        "
-        @click="safely(saveAssertion)"
-      >
-        保存鉴定声明
-      </button>
+      <div class="actions">
+        <button
+          class="primary"
+          :disabled="
+            store.busy ||
+            !target ||
+            !version.trim() ||
+            !level.trim() ||
+            !criteria.trim() ||
+            !scope.trim() ||
+            !evidenceIds.length
+          "
+          :title="
+            !target ||
+            !version.trim() ||
+            !level.trim() ||
+            !criteria.trim() ||
+            !scope.trim() ||
+            !evidenceIds.length
+              ? '请填写目标、版本、等级、判据、适用范围并选择至少一条已导入证据'
+              : undefined
+          "
+          @click="safely(saveAssertion)"
+        >
+          保存鉴定声明
+        </button>
+      </div>
     </details>
   </div>
 </template>

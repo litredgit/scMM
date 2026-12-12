@@ -192,29 +192,31 @@ async function apply(toggle?: string) {
         </select></label
       >
     </div>
-    <label v-if="mode === 'ids'"
-      >保留编号（每行一个）<textarea v-model="selected" :disabled="store.busy" />
-    </label>
-    <template v-if="mode === 'detection'"
-      ><label
-        >最低检出比例<input
-          v-model.number="threshold"
+    <div v-if="['ids', 'detection', 'outliers'].includes(mode)" class="field-grid">
+      <label v-if="mode === 'ids'"
+        >保留编号（每行一个）<textarea v-model="selected" :disabled="store.busy" />
+      </label>
+      <template v-if="mode === 'detection'"
+        ><label
+          >最低检出比例<input
+            v-model.number="threshold"
+            type="number"
+            min="0"
+            max="1"
+            step=".01"
+            :disabled="store.busy" /></label
+        ><label>来源文件（空值为全部细胞）<input v-model="source" :disabled="store.busy" /></label>
+      </template>
+      <label v-if="mode === 'outliers'"
+        >预期异常比例<input
+          v-model.number="contamination"
           type="number"
-          min="0"
-          max="1"
+          min=".001"
+          max=".5"
           step=".01"
-          :disabled="store.busy" /></label
-      ><label>来源文件（空值为全部细胞）<input v-model="source" :disabled="store.busy" /></label
-    ></template>
-    <label v-if="mode === 'outliers'"
-      >预期异常比例<input
-        v-model.number="contamination"
-        type="number"
-        min=".001"
-        max=".5"
-        step=".01"
-        :disabled="store.busy"
-    /></label>
+          :disabled="store.busy"
+      /></label>
+    </div>
     <div v-if="mode === 'polygon' || mode === 'lasso'" class="field-grid">
       <label
         >查找坐标变量<input
@@ -309,20 +311,21 @@ async function apply(toggle?: string) {
         </select></label
       >
     </div>
-    <button
-      class="save"
-      :disabled="store.busy || (mode === 'lasso' && (!gateFigure || !count))"
-      :title="
-        mode === 'lasso' && (!gateFigure || !count) ? '请先绘图并圈选至少一个有效项' : undefined
-      "
-      @click="apply()"
-    >
-      保存标签
-    </button>
-    <p v-if="mode === 'lasso' && !count" class="muted">请先绘图并圈选细胞，再保存标签。</p>
+    <div class="actions">
+      <button
+        class="primary"
+        :disabled="store.busy || (mode === 'lasso' && (!gateFigure || !count))"
+        :title="
+          mode === 'lasso' && (!gateFigure || !count) ? '请先绘图并圈选至少一个有效项' : undefined
+        "
+        @click="apply()"
+      >
+        保存标签
+      </button>
+    </div>
     <div v-for="(record, key) in labels" :key="key" class="actions">
       <span>{{ key }} · {{ record.enabled ? '已启用' : '未启用' }}</span
-      ><button class="preview" :disabled="store.busy" @click="apply(String(key))">
+      ><button :aria-pressed="record.enabled" :disabled="store.busy" @click="apply(String(key))">
         {{ record.enabled ? '关闭筛选' : '启用筛选' }}
       </button>
     </div>

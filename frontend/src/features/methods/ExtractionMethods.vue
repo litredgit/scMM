@@ -4,7 +4,7 @@ import MethodFields from './MethodFields.vue'
 import { useWorkspace } from '../../stores/workspace'
 import type { PluginMethod, PluginValue } from '../../api/types'
 
-defineProps<{ disabled: boolean }>()
+defineProps<{ disabled: boolean; scopeLocked?: boolean }>()
 const model = defineModel<Record<string, unknown>>({ required: true })
 const emit = defineEmits<{ edited: [] }>()
 const store = useWorkspace()
@@ -48,10 +48,10 @@ function setMethod(phase: Phase, event: Event) {
 <template>
   <details v-if="visible.length" class="parameter-section" :open="!!model.method_plugins">
     <summary>提取方法（项目级）</summary>
-    <p v-if="disabled" class="muted">请在应用范围选择「项目默认」后编辑方法。</p>
-    <div v-for="phase in visible" :key="phase" class="actions">
+    <p v-if="scopeLocked" class="muted">请在应用范围选择「项目默认」后编辑方法。</p>
+    <div v-for="phase in visible" :key="phase" class="parameter-controls">
       <label class="field">
-        <FieldLabel :name="phases[phase]" />
+        <FieldLabel :name="phases[phase]" text="选择该阶段的提取插件；默认为内置 snr_v1。" />
         <select
           :aria-label="phases[phase]"
           :value="installed(phase)?.id ?? (selections[phase] ? 'unavailable' : '')"
@@ -61,7 +61,7 @@ function setMethod(phase: Phase, event: Event) {
           <option v-if="selections[phase] && !installed(phase)" value="unavailable" disabled>
             {{ selections[phase]?.id }} {{ selections[phase]?.version }} · 当前不可用
           </option>
-          <option value="">snr_v1</option>
+          <option value="">默认方法（snr_v1）</option>
           <option v-for="method in methods(phase)" :key="method.id" :value="method.id">
             {{ method.label }} · {{ method.version }}
           </option>

@@ -37,7 +37,7 @@ const shown = computed(() => {
 <template>
   <template v-if="has(name) && tables[name]"
     ><h3 v-if="heading">{{ resultTitles[name] }}</h3>
-    <label v-if="name === 'differential'">
+    <label v-if="name === 'differential'" class="field" style="max-width: 220px">
       结果范围
       <select
         aria-label="筛选差异结果"
@@ -52,12 +52,11 @@ const shown = computed(() => {
         <option value="not_estimable">检验不可估计</option>
       </select>
     </label>
-    <label v-if="name === 'markers' && table?.columns.includes('weight')"
+    <label v-if="name === 'markers' && table?.columns.includes('weight')" class="inline-check"
       ><input type="checkbox" v-model="negative" />同时显示负权重</label
     >
     <div v-if="table && table.total > 200" class="actions">
       <button
-        class="preview"
         :disabled="store.busy || offset === 0"
         @click="loadResult(name, offset - 200, undefined, rowFilter)"
       >
@@ -70,7 +69,6 @@ const shown = computed(() => {
         </template>
       </span>
       <button
-        class="preview"
         :disabled="store.busy || offset + 200 >= table.total"
         @click="loadResult(name, offset + 200, undefined, rowFilter)"
       >

@@ -549,52 +549,8 @@ useViewState('annotation_spectrum', {
 
 <template>
   <section id="annotation-spectrum" class="annotation-spectrum" aria-label="谱图注释与关联峰">
-    <div class="actions spectrum-toolbar">
+    <div class="actions spectrum-toolbar spectrum-task-bar">
       <slot name="actions" />
-      <button class="preview" @click="toggleFull">
-        {{ full ? '返回局部谱图' : '查看完整谱图' }}
-      </button>
-      <button class="preview" :aria-pressed="showProfile" @click="showProfile = !showProfile">
-        实测叠加谱
-      </button>
-      <button
-        class="preview"
-        :aria-expanded="showCells"
-        :disabled="!selected || !cellsAvailable"
-        @click="showCells = !showCells"
-      >
-        细胞分布与谱图
-      </button>
-      <label
-        >强度样本
-        <select
-          v-model="sample"
-          aria-label="谱图强度样本"
-          :disabled="!source.quantitation_available"
-        >
-          <option value="">全部观测</option>
-          <option v-for="value in samples" :key="value" :value="value">{{ value }}</option>
-        </select>
-      </label>
-      <label class="inline-field"
-        >显示标签
-        <select v-model="labelFilter" aria-label="峰标签范围">
-          <option value="all">全部</option>
-          <option value="none">全部隐藏</option>
-          <option value="confirmed">仅已确认</option>
-          <option value="pending">仅待审核</option>
-          <option value="excluded">仅已排除</option>
-        </select>
-      </label>
-      <label
-        >峰标签
-        <select v-model="labelMode" aria-label="峰标签内容">
-          <option value="both">注释名称 + m/z</option>
-          <option value="name">注释名称</option>
-          <option value="mz">m/z</option>
-        </select>
-      </label>
-      <label class="inline-check"><input v-model="showMS2" type="checkbox" />二级状态标签</label>
       <slot name="version" />
     </div>
     <slot name="settings" />
@@ -608,11 +564,7 @@ useViewState('annotation_spectrum', {
             <option value="intensity" :disabled="axis?.intensity_missing">强度降序</option>
             <option value="mz">m/z 升序</option>
           </select>
-          <button
-            class="preview"
-            :disabled="!nextPending"
-            @click="nextPending && select(nextPending.feature_id)"
-          >
+          <button :disabled="!nextPending" @click="nextPending && select(nextPending.feature_id)">
             下一待审峰
           </button>
         </div>
@@ -653,22 +605,73 @@ useViewState('annotation_spectrum', {
         <p v-if="axis && !filtered.length" class="muted">没有符合筛选的峰。</p>
       </aside>
       <div class="spectrum-chart">
+        <div class="spectrum-view-bar actions" aria-label="谱图视图控制">
+          <div class="segmented-group" role="group" aria-label="谱图显示范围">
+            <button :aria-pressed="!full" @click="full && toggleFull()">返回局部谱图</button>
+            <button :aria-pressed="full" @click="!full && toggleFull()">查看完整谱图</button>
+          </div>
+          <button :aria-pressed="showProfile" @click="showProfile = !showProfile">
+            实测叠加谱
+          </button>
+          <label class="inline-field"
+            >强度样本
+            <select
+              v-model="sample"
+              aria-label="谱图强度样本"
+              :disabled="!source.quantitation_available"
+            >
+              <option value="">全部观测</option>
+              <option v-for="value in samples" :key="value" :value="value">{{ value }}</option>
+            </select>
+          </label>
+          <label class="inline-field"
+            >显示标签
+            <select v-model="labelFilter" aria-label="峰标签范围">
+              <option value="all">全部</option>
+              <option value="none">全部隐藏</option>
+              <option value="confirmed">仅已确认</option>
+              <option value="pending">仅待审核</option>
+              <option value="excluded">仅已排除</option>
+            </select>
+          </label>
+          <label class="inline-field"
+            >峰标签
+            <select v-model="labelMode" aria-label="峰标签内容">
+              <option value="both">注释名称 + m/z</option>
+              <option value="name">注释名称</option>
+              <option value="mz">m/z</option>
+            </select>
+          </label>
+          <label class="inline-check"
+            ><input v-model="showMS2" type="checkbox" />二级状态标签</label
+          >
+        </div>
         <div class="peak-summary" aria-live="polite">
-          <p v-if="group" class="selected-peak">
-            离子组 {{ group.id }} · {{ group.members?.length ?? 0 }} 个测量峰
-            <template v-if="group.quantifier"> · 固定代表 {{ group.quantifier }}</template>
-          </p>
-          <p v-else-if="selected" class="selected-peak">
-            选中 {{ selected.feature_id }} · m/z {{ selected.mz }} ·
-            {{ selectedLabel?.label || coverage(selected) }}
-            <template v-if="selectedLabel?.label">
-              · {{ ms2UiLabel(selectedLabel.ms2_status) }}</template
+          <div class="peak-summary-row">
+            <p v-if="group" class="selected-peak">
+              离子组 {{ group.id }} · {{ group.members?.length ?? 0 }} 个测量峰
+              <template v-if="group.quantifier"> · 固定代表 {{ group.quantifier }}</template>
+            </p>
+            <p v-else-if="selected" class="selected-peak">
+              选中 {{ selected.feature_id }} · m/z {{ selected.mz }} ·
+              {{ selectedLabel?.label || coverage(selected) }}
+              <template v-if="selectedLabel?.label">
+                · {{ ms2UiLabel(selectedLabel.ms2_status) }}</template
+              >
+              <template v-if="activeOverlay?.external_names?.[selected.feature_id]">
+                · 外部名称 {{ activeOverlay.external_names[selected.feature_id] }}</template
+              >
+            </p>
+            <p v-else>点击图中峰或从列表选择特征。</p>
+            <button
+              :aria-expanded="showCells"
+              :disabled="!selected || !cellsAvailable"
+              :title="!selected ? '请先选择特征峰' : !cellsAvailable ? '需要单细胞定量矩阵' : ''"
+              @click="showCells = !showCells"
             >
-            <template v-if="activeOverlay?.external_names?.[selected.feature_id]">
-              · 外部名称 {{ activeOverlay.external_names[selected.feature_id] }}</template
-            >
-          </p>
-          <p v-else>点击图中峰或从列表选择特征。</p>
+              细胞分布与谱图
+            </button>
+          </div>
           <p v-if="outside" class="muted">当前峰在列表筛选范围之外。</p>
           <p v-if="axis?.intensity_missing" class="muted">
             独立特征表没有实测强度，标记仅表示 m/z 位置。
@@ -773,7 +776,7 @@ useViewState('annotation_spectrum', {
             </details>
             <div class="actions">
               <button
-                class="save"
+                class="primary"
                 :disabled="
                   store.busy ||
                   row.review === 'accepted' ||
@@ -834,11 +837,63 @@ useViewState('annotation_spectrum', {
   flex-wrap: wrap;
   margin: 0 0 8px;
 }
-.spectrum-toolbar .inline-check {
-  min-height: 36px;
+.spectrum-task-bar {
+  justify-content: space-between;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border);
 }
-.spectrum-toolbar select {
+.spectrum-view-bar {
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  margin: 0 0 6px;
+}
+.spectrum-view-bar label.inline-field {
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+}
+.spectrum-view-bar select {
   width: auto;
+  min-height: 30px;
+}
+.spectrum-annot-labels {
+  position: relative;
+}
+.spectrum-annot-labels > summary {
+  display: inline-flex;
+  align-items: center;
+  min-height: 30px;
+  padding: 4px 10px;
+  border: 1px solid var(--control-border);
+  border-radius: var(--control-radius);
+  background: var(--surface);
+  cursor: pointer;
+}
+.spectrum-annot-popover {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 4px);
+  z-index: var(--z-popover-inline);
+  min-width: 220px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--control-radius);
+  background: var(--surface);
+  box-shadow: var(--shadow-raised);
+  display: grid;
+  gap: 8px;
+}
+.peak-summary-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.peak-summary-row > button {
+  flex-shrink: 0;
+  min-height: 28px;
+  padding: 3px 9px;
 }
 .spectrum-grid {
   display: grid;

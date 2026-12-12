@@ -716,6 +716,20 @@ def test_parameter_rows_merge_with_live_settings_and_reject_conflicting_fields(a
     assert conflict.status_code == 400
     assert client.get("/api/v1/workspace", headers=headers).json() == updated
 
+    changed = client.put(
+        path + "/rows",
+        headers=headers,
+        json={
+            "revision": updated["revision"],
+            "edits": {key: {"resolution": resolution + 1000} for key in ids},
+            "expected": {key: {"resolution": resolution} for key in ids},
+        },
+    )
+    assert changed.status_code == 200, changed.text
+    manifest = changed.json()["project"]["manifest"]
+    assert manifest["parameters"]["resolution"] == resolution + 1000
+    assert all(row["parameters"]["resolution"] == resolution + 1000 for row in manifest["samples"])
+
 
 def test_data_inspection_is_read_only_and_metadata_edits_preserve_matrix(api):
     client, _manager, _, _, results = api
