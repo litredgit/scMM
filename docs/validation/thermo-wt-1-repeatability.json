@@ -1,0 +1,58 @@
+{
+  "date": "2026-12-12",
+  "scope": "Repeatability only. Two independent concurrent processes, same historical wt-1 RAW. No independent ground truth.",
+  "entry": "RawPreviewService.open + RawFilePreview.cell_detection",
+  "parameters": {
+    "ref_mz": 760.5847,
+    "ppm_tol": 10.0,
+    "eic_method": "assigned_centroid",
+    "resolution": 35000.0,
+    "resample_points_per_fwhm": 5.0,
+    "ms_peak_snr_threshold": 10.0,
+    "cell_snr": 5.0,
+    "baseline_filter_size": 50,
+    "max_zero_frac": 0.9,
+    "n_jobs": 1,
+    "mz_min": 100.0,
+    "mz_max": 1000.0,
+    "extraction_method": "snr_v1",
+    "reference_mz": [],
+    "reference_mode": "union",
+    "reference_ppm_tol": 10.0,
+    "feature_snr_threshold": 3.0,
+    "noise_window": 51,
+    "feature_block_size": 256,
+    "cell_min_signal": 100000.0,
+    "rt_range": null,
+    "frame_range": null
+  },
+  "hash": "SHA-256 over contiguous little-endian float64, C order. windows = inclusive scan index pairs, aligned_mz = pre-filter target axis, mz = final feature axis, values = cell matrix.",
+  "runs": [
+    {
+      "shape": [
+        307,
+        400
+      ],
+      "targets": 5195,
+      "median": 56483984.0,
+      "seconds": 210.12972236983478,
+      "values": "67a1adad986232a4bece4540bffdafa9cca0e2035adc7ccee0c40ec00c7a658c",
+      "mz": "f8cd7ac12e6eb1b386a0a3df0c2a045f4ff12271643449e635944076efcd66c4",
+      "windows": "83d7f3896f3e1c9711887efbbff88e5890e868f7b7e13758c3c18e3fc92ea9ba",
+      "aligned_mz": "e1b55a821326592056b2d683a3f9c31630a90735050e92951c7369df2401c8c1"
+    },
+    {
+      "shape": [
+        307,
+        400
+      ],
+      "targets": 5195,
+      "median": 56483984.0,
+      "seconds": 214.7563213079702,
+      "values": "67a1adad986232a4bece4540bffdafa9cca0e2035adc7ccee0c40ec00c7a658c",
+      "mz": "f8cd7ac12e6eb1b386a0a3df0c2a045f4ff12271643449e635944076efcd66c4",
+      "windows": "83d7f3896f3e1c9711887efbbff88e5890e868f7b7e13758c3c18e3fc92ea9ba",
+      "aligned_mz": "e1b55a821326592056b2d683a3f9c31630a90735050e92951c7369df2401c8c1"
+    }
+  ]
+}

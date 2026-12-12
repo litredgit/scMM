@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { displayName } from '../../help/labels'
 import { useCellPreview } from '../raw/composables/useCellPreview'
 import { normalizeExtractionParams } from '../raw/extractionParameters'
 import ProcessingFields from '../raw/ProcessingFields.vue'
@@ -21,6 +22,26 @@ import PreflightSamples from './PreflightSamples.vue'
 import SampleParameterMatrix from './SampleParameterMatrix.vue'
 const store = useWorkspace()
 const featureSourcePending = ref(false)
+const auditOrder = ref('original')
+const auditRows = computed(() => {
+  const rows = selected.value?.samples ?? []
+  const key = auditOrder.value
+  if (key === 'original') return rows
+  if (key === 'failed')
+    return [...rows].sort((a, b) => Number(b.status === 'failed') - Number(a.status === 'failed'))
+  return [...rows].sort(
+    (a, b) =>
+      ((key === 'cells' ? a.cells : a.features) ?? Infinity) -
+      ((key === 'cells' ? b.cells : b.features) ?? Infinity),
+  )
+})
+const auditRange = computed(() => {
+  const rows = auditRows.value.filter((row) => row.status === 'succeeded')
+  return (['cells', 'features'] as const).map((key) => {
+    const numbers = rows.flatMap((r) => (r[key] === undefined ? [] : [r[key]!]))
+    return numbers.length ? Math.min(...numbers) + '–' + Math.max(...numbers) : '—'
+  })
+})
 const reviewPhase = ref('')
 const counts = computed(() => {
   const samples = selected.value?.samples ?? []
@@ -856,7 +877,17 @@ useViewState('extraction', {
       <template v-if="selected"
         ><p role="status">{{ label(selected.status) }} · {{ selected.message }}</p>
         <section class="batch-review" aria-label="样本审核">
-          <h3>审核纳入样本</h3>
+          <div class="actions">
+            <h3>审核纳入样本</h3>
+            <label
+              >审核排序<select v-model="auditOrder">
+                <option value="original">原始顺序</option>
+                <option value="failed">失败优先</option>
+                <option value="cells">细胞数从少到多</option>
+                <option value="features">特征数从少到多</option>
+              </select></label
+            ><small>成功样本范围 · 细胞 {{ auditRange[0] }} · 特征 {{ auditRange[1] }}</small>
+          </div>
           <p class="muted">先核对信号和 QC。点击「建立当前数据集」纳入已选样本。</p>
           <div class="actions batch-review-selection">
             <p>已选择 {{ included.length }} / {{ counts.success }} 个成功样本</p>
@@ -909,7 +940,7 @@ useViewState('extraction', {
                 </tr>
               </thead>
               <tbody>
-                <tr v-for="s in selected.samples" :key="s.id">
+                <tr v-for="s in auditRows" :key="s.id">
                   <td class="batch-include">
                     <input
                       v-if="s.status === 'succeeded'"
@@ -922,7 +953,24 @@ useViewState('extraction', {
                     />
                     <span v-else aria-hidden="true">—</span>
                   </td>
-                  <td>{{ s.name }}</td>
+                  <td>
+                    {{ s.name }}
+                    <details v-if="s.effective_parameters">
+                      <summary>
+                        {{ s.parameter_source === 'sample' ? '样本例外' : '项目默认' }} · 运行值
+                      </summary>
+                      <div v-for="(v, k) in s.effective_parameters" :key="k">
+                        {{ displayName(String(k)) }} · {{ v ?? '—' }}
+                      </div>
+                      <span v-if="s.started_at && s.finished_at"
+                        >耗时
+                        {{
+                          ((Date.parse(s.finished_at) - Date.parse(s.started_at)) / 1000).toFixed(1)
+                        }}
+                        秒</span
+                      >
+                    </details>
+                  </td>
                   <td>
                     <span class="batch-row-state" :data-status="s.status">{{
                       label(s.status)

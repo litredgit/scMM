@@ -1,6 +1,7 @@
 # ruff: noqa: RUF001
 """Explicit annotation alignment and auditable spectral matches; no identity assertions."""
 
+import csv
 import hashlib
 import io
 import json
@@ -17,6 +18,13 @@ def read_table(content, *, format="csv", header=True, transpose=False):
         raise ValueError("注释表超过大小限制。")
     if format not in {"csv", "tsv"}:
         raise ValueError("请选择 CSV 或 TSV。")
+    if header:
+        reader = csv.reader(
+            io.StringIO(content.lstrip("\ufeff")), delimiter="," if format == "csv" else "\t"
+        )
+        fields = next((row for row in reader if row and (len(row) > 1 or row[0].strip())), [])
+        if len(fields) != len(set(fields)):
+            raise ValueError("注释表字段名不能重复。")
     frame = pd.read_csv(
         io.StringIO(content),
         sep="\t" if format == "tsv" else ",",
@@ -45,6 +53,8 @@ def align_annotations(
 ):
     if not mapping or len(set(mapping.values())) != len(mapping) or not all(mapping.values()):
         raise ValueError("请选择字段映射，目标字段不得重复或为空。")
+    if any(k != k.strip() or k in {"status", "source_rows"} for k in mapping.values()):
+        raise ValueError("目标字段不能含首尾空格或使用匹配状态字段 status、source_rows。")
     protected = {
         "mz",
         "feature_id",

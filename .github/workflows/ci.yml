@@ -17,6 +17,7 @@ jobs:
     outputs:
       run: ${{ steps.plan.outputs.run }}
       node: ${{ steps.plan.outputs.node }}
+      browser: ${{ steps.plan.outputs.browser }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -97,7 +98,7 @@ jobs:
         if: needs.changes.outputs.node == 'true'
         run: npm --prefix frontend ci
       - name: Install Chromium for full checks
-        if: github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'full-ci')
+        if: needs.changes.outputs.browser == 'true'
         run: npm --prefix frontend exec -- playwright install --with-deps chromium
       - name: Run the shared check entry
         run: uv run --no-sync python scripts/test_blocks.py --plan /tmp/test-plan.json --run

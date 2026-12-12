@@ -4,6 +4,7 @@ import { serialPolling } from '../../../api/polling'
 import type { Job, Figure, DataTable } from '../../../api/types'
 
 export type CellPreviewValue = {
+  metrics?: { features: number; zero_fraction: number | null; median_scans: number | null }
   figure: Figure
   table: DataTable
   parameters: Record<string, unknown>
@@ -87,13 +88,9 @@ export function useCellPreview(options: Options) {
       job.value = undefined
       return
     }
-    const value = await store.command<{
-      figure: Figure
-      table: DataTable
-      parameters: Record<string, unknown>
-      cell_count: number
-      reused: boolean
-    }>('/raw/preview/collect', { job_id: status.id })
+    const value = await store.command<CellPreviewValue>('/raw/preview/collect', {
+      job_id: status.id,
+    })
     if (job.value?.id !== id) return
     job.value = undefined
     if (!isCurrent() || jobGeneration !== editGeneration || jobScope !== scopeKey()) return

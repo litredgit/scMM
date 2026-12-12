@@ -237,3 +237,27 @@ def prm(body: s.PrmExport, manager: Service, identity: Identity):
         media_type="application/zip",
         headers={"Content-Disposition": 'attachment; filename="scmm-prm.zip"'},
     )
+
+
+@router.get("/compare")
+def compare(
+    manager: Service,
+    identity: Identity,
+    revision: int,
+    source: str,
+    before: str,
+    after: str,
+    offset: int = 0,
+):
+    from scMM.application.annotation_sources import feature_source
+    from scMM.application.web_lipids import selected_version, version_changes
+
+    if not before or not after or before == after or offset < 0:
+        raise ValueError("请选择两个不同的有效版本。")
+    with manager.access(identity) as workspace:
+        workspace.check(revision)
+        project = workspace.require_project()
+        data, _ = feature_source(project, source)
+        versions = [selected_version(project, data, key, source)[1] for key in (before, after)]
+        rows = version_changes(*versions)
+        return {"total": len(rows), "rows": rows[offset : offset + 50]}

@@ -120,6 +120,8 @@ const checklistGroups = computed(() => {
   return groups
 })
 function itemReason(itemKey: string): string {
+  if (itemKey === 'matrix' && info.value?.csv_group_ready === false)
+    return '分组不完整，请在数据编辑中补齐，或在预处理页指定 CSV 标签'
   if (itemKey === 'embedding' && !info.value?.embeddings.includes(embedding.value))
     return '暂无可用嵌入坐标，请先运行降维'
   if (itemKey === 'snapshot' && !artifactRefs.value?.current)
@@ -246,7 +248,10 @@ async function exportH5ad() {
                 :class="{ disabled: !!itemReason(item.key) }"
               >
                 <div class="download-meta">
-                  <span class="download-title">{{ item.label }}</span>
+                  <span class="download-title"
+                    >{{ item.label
+                    }}<small v-if="item.key === 'matrix'"> · Label 取自分析分组</small></span
+                  >
                   <span class="status-badge">{{ item.format }}</span>
                   <select
                     v-if="item.key === 'embedding' && info?.embeddings.length"

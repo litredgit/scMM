@@ -115,6 +115,7 @@ function download() {
     <button class="download" :disabled="store.busy || !info?.available" @click="download">
       {{ source === 'extracted' ? '下载提取原始矩阵 CSV' : '下载预处理矩阵 CSV' }}
     </button>
+    <small v-if="info?.available">Label 默认取样本名，可仅为本次 CSV 修改</small>
     <p v-if="info?.available" v-show="!compact" class="muted">
       {{ info.cells }} 细胞 × {{ info.features }} 特征；{{
         source === 'extracted'

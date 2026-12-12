@@ -123,7 +123,10 @@ def apply_annotation_table(manager, identity, action, values):
                         "after": str(value),
                     }
                     for key, value in candidate.workspace.data.var.loc[
-                        candidate.workspace.data.var_names[matched], "display_name"
+                        candidate.workspace.data.var_names
+                        if values["clear_unmatched"]
+                        else candidate.workspace.data.var_names[matched],
+                        "display_name",
                     ].items()
                     if previous_names is None or str(previous_names.loc[key]) != str(value)
                 ]

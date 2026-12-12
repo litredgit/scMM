@@ -41,10 +41,10 @@ def project_candidate(project):
     return candidate
 
 
-def sync_metadata(project):
+def sync_metadata(project, *, isolated=False):
     """Synchronize analysis branches transactionally; immutable sources stay historical."""
     if project.ion_state is None:
-        return _sync_metadata_active(project)
+        return _sync_metadata_active(project, isolated=isolated)
     from .data_views import DataViewCatalog, freeze_active_branch
 
     catalog = DataViewCatalog.from_state(freeze_active_branch(project))
@@ -74,7 +74,7 @@ def sync_metadata(project):
             setattr(project, key, value)
 
 
-def _sync_metadata_active(project):
+def _sync_metadata_active(project, *, isolated=False):
     """Invalidate reports and saved plots using their recorded data dependencies."""
     before = set(project.workspace.results)
     previous_token = project.workspace.token
@@ -85,6 +85,7 @@ def _sync_metadata_active(project):
         project.samples,
         project.manifest.get("sample_mapping"),
         project.manifest.get("sample_column", "sample"),
+        isolated=isolated,
     )
     if not changed:
         if previous_token != project.workspace.token:
@@ -289,7 +290,7 @@ class ProjectWorkflow:
             candidate = project_candidate(workspace.project)
             update(candidate)
             candidate.validate_samples()
-            sync_metadata(candidate)
+            sync_metadata(candidate, isolated=True)
             candidate.dirty = True
             workspace.project = candidate
 

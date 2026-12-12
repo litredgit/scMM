@@ -31,7 +31,7 @@ def signature(path, parameters, mz_list=None):
     if params.get("method_plugins") == {}:
         params.pop("method_plugins")
     identity = {
-        "version": 7,
+        "version": 8,
         "file": file_identity(path),
         "parameters": json.loads(json.dumps(params)),
     }
@@ -49,12 +49,15 @@ def save_preview(project, sample, preview, parameters, before, *, mz_list=None):
     preview.last_dataset.save_h5ad(folder / "data.h5ad")
     np.save(folder / "targets.npy", preview.last_targets, allow_pickle=False)
     preview.last_detection.traces.to_csv(folder / "traces.csv", index=False)
+    values = preview.last_dataset.data.to_numpy()
     write_json(
         folder / "detection.json",
         {
             "reference_mz": preview.last_detection.reference_mz,
             "window_ranges": preview.last_detection.window_ranges,
             "cell_count": preview.last_detection.cell_count,
+            "features": values.shape[1],
+            "zero_fraction": float((values == 0).mean()) if values.size else None,
         },
     )
     artifacts = {name: digest_file(folder / name) for name in PREVIEW_FILES}
@@ -114,7 +117,8 @@ def shared_cache_key(request):
     from .project_batch import SHARED_FIELDS
 
     payload = {
-        "version": 4,
+        "version": 5,
+        "contributors": [s["id"] for s in request["samples"]],
         "selections": [
             {k: s["parameters"].get(k) for k in ("rt_range", "frame_range")}
             for s in request["samples"]
@@ -151,6 +155,7 @@ def cached_shared_profile(project_folder, request):
         targets = cached_shared_targets(project_folder, request)
         if (
             targets is not None
+            and profile[3] == [s["id"] for s in request["samples"]]
             and np.array_equal(profile[2], targets)
             and key == shared_cache_key(request)
         ):

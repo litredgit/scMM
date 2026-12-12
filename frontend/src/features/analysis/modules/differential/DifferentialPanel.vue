@@ -126,7 +126,10 @@ const violinStale = computed(() => {
           </div>
         </details>
         <p class="page-note">
-          细胞数不等于生物重复。细胞级差异用于探索，来源层面推断须先按重复聚合；精确质量注释只是候选。
+          效应量层 {{ diff.layer ?? diff.effect_layer ?? '当前矩阵' }} · 检验层
+          {{
+            diff.layer ?? diff.test_layer ?? '当前矩阵'
+          }}。细胞数不等于生物重复。细胞级差异用于探索，来源层面推断须先按重复聚合；精确质量注释只是候选。
         </p>
         <div class="actions">
           <button

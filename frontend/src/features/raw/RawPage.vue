@@ -38,6 +38,7 @@ const {
   plots,
   job,
   jobNote,
+  comparisons,
   cellCount,
   preferences,
   preferencesError,
@@ -564,6 +565,37 @@ watch(
             <strong>{{ value }}</strong>
           </span>
         </div>
+        <details v-if="comparisons.length && kind === 'cells'">
+          <summary>本样本最近预览对比（最新在前，仅供调参）</summary>
+          <table>
+            <thead>
+              <tr>
+                <th>细胞 / 特征 SNR</th>
+                <th>细胞数</th>
+                <th>窗口中位扫描数</th>
+                <th>特征数</th>
+                <th>零值比例</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="(item, i) in comparisons" :key="i">
+                <td :title="JSON.stringify(item.parameters)">
+                  {{ item.parameters.cell_snr }} / {{ item.parameters.feature_snr_threshold }}
+                </td>
+                <td>{{ item.cell_count }}</td>
+                <td>{{ item.metrics?.median_scans ?? '—' }}</td>
+                <td>{{ item.metrics?.features ?? '—' }}</td>
+                <td>
+                  {{
+                    item.metrics?.zero_fraction == null
+                      ? '—'
+                      : (100 * item.metrics.zero_fraction).toFixed(2) + '%'
+                  }}
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </details>
         <CellWindowPlot
           v-if="currentPlot"
           :key="kind"

@@ -176,6 +176,15 @@ export interface AnalysisInfo {
   cluster_labels?: string[]
   feature_columns?: string[]
   observations: Record<string, string[]>
+  observation_summary?: Record<
+    string,
+    { count: number; missing: number; deferred: boolean; min?: number; max?: number }
+  >
+  subject_counts?: Record<string, number>
+  csv_group_ready?: boolean
+  branch_bytes?: Record<string, number>
+  layer_bytes?: Record<string, number>
+  value_space?: string
   history: Record<string, unknown>[]
   results: string[]
   method_reports: { id: string; label: string; identity: string }[]
@@ -209,6 +218,10 @@ export interface Batch {
     error?: string
     stage?: string
     progress?: number | null
+    started_at?: string
+    finished_at?: string
+    parameter_source?: string
+    effective_parameters?: Record<string, unknown>
     reused_preview?: boolean
     spectrum_sha256?: string
   }[]

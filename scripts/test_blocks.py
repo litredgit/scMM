@@ -312,6 +312,29 @@ def commands(plan, phase):
         yield [sys.executable, "scripts/check_sensitive.py", "--artifacts-only"]
 
 
+def needs_full_ci(files):
+    """Core contracts and shared views can change every downstream workflow."""
+    critical = (
+        "scMM/analysis/*",
+        "scMM/file/*",
+        "scMM/ion/*",
+        "scMM/application/workbench.py",
+        "scMM/application/projects.py",
+        "scMM/application/data_view_storage.py",
+        "scMM/application/module_exchange.py",
+        "scMM/application/state_codec.py",
+        "scMM/application/*maintenance*.py",
+        "scMM/application/recovery.py",
+        "frontend/src/components/*",
+        "frontend/src/stores/*",
+        "scripts/scmm_env.py",
+        "scripts/test_blocks.py",
+        ".github/workflows/ci.yml",
+        "tests/blocks.json",
+    )
+    return any(matches(path, critical) for path in files)
+
+
 def lightweight(plan):
     """Keep affected Python tests and frontend checks without browser or package builds."""
     plan = dict(plan)
@@ -365,6 +388,9 @@ def main(argv=None):
                     else changed_files(base, head)
                 )
             )
+            if args.ci_event and args.lightweight and needs_full_ci(files):
+                args.all = True
+                args.lightweight = False
             plan = select(
                 files,
                 json.loads(CONFIG.read_text(encoding="utf-8")),
@@ -402,6 +428,7 @@ def main(argv=None):
             )
         if args.github_output:
             with args.github_output.open("a", encoding="utf-8") as handle:
+                handle.write(f"browser={str(bool(plan['browser_paths'])).lower()}\n")
                 for key in ("python", "docs", "frontend", "package", "node"):
                     handle.write(f"{key}={str(plan[key]).lower()}\n")
         if args.run:

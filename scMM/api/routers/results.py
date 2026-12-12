@@ -5,7 +5,7 @@ from typing import Literal
 from uuid import uuid4
 
 from fastapi import APIRouter, Request
-from fastapi.responses import FileResponse, Response
+from fastapi.responses import FileResponse, Response, StreamingResponse
 
 from .. import workflow_schemas as s
 from ..schemas import RevisionRequest
@@ -35,14 +35,24 @@ def download(
         or not filename
     ):
         raise ValueError("Use a simple filename")
-    content, media = manager.download_content(
-        identity, kind, key, revision=revision, preview=preview
-    )
+    if kind == "matrix" and not preview:
+        from scMM.application.matrix_export import matrix_csv
+
+        with manager.access(identity) as workspace:
+            if revision is not None:
+                workspace.check(revision)
+            content = matrix_csv(workspace.require_project().workspace.require_data(), stream=True)
+            media = "text/csv; charset=utf-8"
+    else:
+        content, media = manager.download_content(
+            identity, kind, key, revision=revision, preview=preview
+        )
     if isinstance(content, Path):
         return FileResponse(content, media_type=media, filename=filename)
     from urllib.parse import quote
 
-    return Response(
+    response = StreamingResponse if kind == "matrix" and not preview else Response
+    return response(
         content,
         media_type=media,
         headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(filename)}"},
@@ -245,5 +255,6 @@ def matrix_download(body: s.MatrixDownload, manager: Service, identity: Identity
             export_matrix(project, body.source, batch_path=body.batch_path),
             body.labels,
             preview=body.preview,
+            stream=True,
         )
-        return Response(content, media_type="text/csv; charset=utf-8")
+        return StreamingResponse(content, media_type="text/csv; charset=utf-8")

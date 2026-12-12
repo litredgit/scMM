@@ -186,3 +186,24 @@ def test_derived_obs_distinction_and_composition_tickformat():
             "cluster_diagnostics",
             {"cluster_key": "clusters", "view": "profile"},
         )
+
+
+def test_compact_observation_options_and_sparse_summary():
+    from scipy.sparse import csr_matrix
+
+    from scMM.application.web_analysis import matrix_bytes, observation_options
+
+    data = AnnData(
+        csr_matrix(np.eye(350)),
+        obs=pd.DataFrame(
+            {"rt": np.arange(350), "group": ["A"] * 350, "subject": ["x", "y"] + [" "] * 348},
+            index=[str(i) for i in range(350)],
+        ),
+    )
+    options, summary, subjects = observation_options(data, True)
+    assert options["rt"] == [] and summary["rt"] == dict(
+        count=350, missing=0, deferred=True, min=0, max=349
+    )
+    assert summary["subject"]["missing"] == 348 and subjects == {"A": 2}
+    assert len(observation_options(data, False)[0]["rt"]) == 350
+    assert matrix_bytes(data.X) < 350 * 350

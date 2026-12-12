@@ -237,7 +237,7 @@ function options() {
       method: method.value,
       layer: layer.value,
       replicate_key: replicate.value || null,
-      permutations: permutations.value,
+      permutations: replicate.value ? permutations.value : 0,
       seed: seed.value,
       include_zeros: zeros.value,
       style: associationGroup.value ? 'scatter' : style.value,
@@ -401,6 +401,9 @@ useViewState('exploration', {
               </select></label
             >
             <label
+              ><span v-if="replicate"
+                >有效来源 {{ info?.observation_summary?.[replicate]?.count }} · 缺失
+                {{ info?.observation_summary?.[replicate]?.missing }}</span
               >置换次数（0 为关闭）
               <input
                 v-model.number="permutations"

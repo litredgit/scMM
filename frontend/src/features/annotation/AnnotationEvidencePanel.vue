@@ -33,6 +33,22 @@ const validRows = computed(() => {
     new Set(rows).size === rows.length
   )
 })
+const mappingError = computed(() => {
+  const keys = new Set<string>(),
+    targets = new Set<string>()
+  for (const line of mappingText.value.split('\n').filter((line) => line.trim())) {
+    const i = line.indexOf('='),
+      key = line.slice(0, i).trim(),
+      value = line.slice(i + 1).trim()
+    if (i < 1 || !key || !value) return '请按 导入列名=目标注释列名 填写每一行。'
+    if (keys.has(key) || targets.has(value)) return '导入列名和目标注释列名均不能重复。'
+    if (['status', 'source_rows'].includes(value))
+      return 'status 和 source_rows 用于匹配审核，请更换目标列名。'
+    keys.add(key)
+    targets.add(value)
+  }
+  return keys.size ? '' : '请填写字段对应。'
+})
 const preview = ref<{ table: DataTable; matched: number; ambiguous: number; unmatched: number }>()
 const measured = ref(''),
   library = ref(''),
@@ -152,7 +168,7 @@ function annotationOptions() {
   }
 }
 async function annotate(apply = false) {
-  if (!validRows.value) return
+  if (!validRows.value || mappingError.value) return
   const value = await store.command<typeof preview.value>(
     `/analysis/annotations/${apply ? 'apply' : 'preview'}`,
     annotationOptions(),
@@ -297,7 +313,7 @@ useViewState('annotation_evidence', {
       <div class="actions">
         <button
           class="preview"
-          :disabled="store.busy || !content || !validRows"
+          :disabled="store.busy || !content || !validRows || !!mappingError"
           @click="annotate()"
         >
           预览匹配</button
@@ -309,6 +325,7 @@ useViewState('annotation_evidence', {
           应用注释
         </button>
       </div>
+      <p v-if="mappingError" role="status">{{ mappingError }}</p>
       <template v-if="preview"
         ><p>
           匹配 {{ preview.matched }} · 歧义 {{ preview.ambiguous }} · 未匹配 {{ preview.unmatched }}

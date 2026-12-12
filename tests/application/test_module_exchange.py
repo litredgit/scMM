@@ -120,6 +120,7 @@ def test_metaboanalyst_label_formats_and_cells_are_not_biological_replicates(man
         ("id,f1\na,1\na,2\n", {}),
         ("id,f1,f1\na,1,2\n", {}),
         ("id,f1\na,1\n", {"observations_csv": "observation_id,group\nb,X\n"}),
+        ("Sample,Label,Class,f1\na,A,1,2\n", {}),
         ("id,Group,f1\na,X,1\n", {"observations_csv": "observation_id,group\na,Y\n"}),
     ],
 )
@@ -554,3 +555,24 @@ def test_feature_only_replaces_catalogue_without_fabricating_a_measurement_root(
         reopened = service.store.open(project.folder)
         assert reopened.workspace.require_features().shape == (0, 2)
         assert reopened.ion_state is None
+
+
+def test_float64_tables_and_chunked_export_keep_axes_and_values():
+    from types import SimpleNamespace
+
+    from scMM.application.matrix_export import matrix_csv
+    from scMM.application.module_exchange import _csv_package, read_open_tables
+
+    data = import_matrix_csv("Sample,Label,f1,f2\nc1,A,0.00000000000000001,0.12345678901234567")
+    np.testing.assert_array_equal(data.X, [[1e-17, 0.12345678901234567]])
+    x = np.random.default_rng(31).random((1030, 5))
+    data = AnnData(x)
+    data.obs["group"] = "A"
+    ws = AnalysisWorkspace()
+    ws.replace(data)
+    payload = _csv_package(SimpleNamespace(workspace=ws), "statistics")
+    assert ws.data.obs_names.name is None
+    np.testing.assert_array_equal(read_open_tables(payload, "test.zip").X, x)
+    chunks = list(matrix_csv(data, stream=True))
+    assert len(chunks) > 1
+    np.testing.assert_array_equal(import_matrix_csv(b"".join(chunks).decode()).X, x)

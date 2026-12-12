@@ -6,7 +6,7 @@ import pandas as pd
 from scipy import sparse
 
 
-def matrix_csv(data, *, features=None, group_key="group", labels=None, preview=None):
+def matrix_csv(data, *, features=None, group_key="group", labels=None, preview=None, stream=False):
     if labels is None:
         if group_key not in data.obs or data.obs[group_key].isna().any():
             raise ValueError("矩阵导出需要完整的 group 分组，请先补齐样本关联和分组。")
@@ -24,10 +24,19 @@ def matrix_csv(data, *, features=None, group_key="group", labels=None, preview=N
         rows, columns = preview_indices(block, preview)
         block = block[rows, columns]
         labels = labels.iloc[rows]
-    frame = block.to_df()
-    frame.insert(0, "Label", labels.to_numpy())
-    frame.index = pd.Index(block.obs_names, name="Sample")
-    return frame.to_csv().encode("utf-8")
+
+    def chunks():
+        # The workspace publishes new matrices by replacement. Keep this revision's
+        # axes and values alive until the response finishes, without holding its lock.
+        size = max(1, min(1024, 200_000 // max(1, block.n_vars)))
+        for start in range(0, max(1, block.n_obs), size):
+            section = slice(start, start + size)
+            frame = block[section].to_df()
+            frame.insert(0, "Label", labels.iloc[section].to_numpy())
+            frame.index = frame.index.rename("Sample")
+            yield frame.to_csv(header=start == 0).encode("utf-8")
+
+    return chunks() if stream else b"".join(chunks())
 
 
 def export_matrix(project, source, *, batch_path=None):
@@ -84,7 +93,7 @@ def export_samples(project, data):
     return keys, samples
 
 
-def labeled_matrix(project, data, overrides, *, preview=None):
+def labeled_matrix(project, data, overrides, *, preview=None, stream=False):
     keys, samples = export_samples(project, data)
     labels = {s["id"]: s["label"] for s in samples}
     if set(overrides) - labels.keys():
@@ -92,7 +101,7 @@ def labeled_matrix(project, data, overrides, *, preview=None):
     if any(not value.strip() for value in overrides.values()):
         raise ValueError("CSV 标签不能为空。")
     labels.update(overrides)
-    return matrix_csv(data, labels=keys.map(labels), preview=preview)
+    return matrix_csv(data, labels=keys.map(labels), preview=preview, stream=stream)
 
 
 def preview_indices(data, preview):

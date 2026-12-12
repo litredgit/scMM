@@ -27,6 +27,7 @@ class BrowserWorkspace:
     closed: bool = False
     lock: threading.RLock = field(default_factory=threading.RLock)
 
+    observation_cache: tuple | None = None
     raw: dict | None = None
     preview_job: dict | None = None
     trash_plan: tuple | None = None
@@ -53,6 +54,7 @@ class BrowserWorkspace:
     def detach_views(self):
         job, self.preview_job = self.preview_job, None
         self.merge_plan = None
+        self.observation_cache = None
         self.raw = None
         return job
 

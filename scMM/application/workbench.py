@@ -127,7 +127,9 @@ class AnalysisWorkspace:
             raise ValueError("feature-only data must not contain fabricated observations")
         if not data.obs_names.is_unique or not data.var_names.is_unique:
             raise ValueError("observation and feature identifiers must be unique")
-        if not np.isfinite(dense(data.X)).all():
+        from scipy import sparse
+
+        if not np.isfinite(data.X.data if sparse.issparse(data.X) else data.X).all():
             raise ValueError("dataset X must contain finite values")
 
     @staticmethod
@@ -379,7 +381,7 @@ class AnalysisWorkspace:
             raise RuntimeError("Stale analysis result")
         return value
 
-    def sync_sample_metadata(self, samples, mapping=None, source_key="sample"):
+    def sync_sample_metadata(self, samples, mapping=None, source_key="sample", *, isolated=False):
         """Stage current/reset metadata; return fields changed on current data."""
         if self.data is None:
             return set()
@@ -388,9 +390,14 @@ class AnalysisWorkspace:
         for sample in samples:
             names.setdefault(sample["name"], []).append(sample["id"])
         current_changes, baseline_changes = set(), set()
-        current = self.data.copy()
-        baseline = self._original.copy() if self._original is not None else None
-        selection = self._selection_source.copy() if self._selection_source is not None else None
+
+        # Only an unpublished project candidate owns all three independent copies.
+        def staged(data):
+            return data if isolated or data is None else data.copy()
+
+        current = staged(self.data)
+        baseline = staged(self._original)
+        selection = staged(self._selection_source)
         pool_changes = set()
         for data, changed in (
             (current, current_changes),

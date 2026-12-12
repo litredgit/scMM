@@ -41,7 +41,9 @@ def value_states(data):
 def write_value_states(data, states):
     payload = {"schema_version": 1, "states": states}
     encoded = json.dumps(payload, ensure_ascii=False, allow_nan=False, sort_keys=True)
-    candidate = data.copy()
+    from types import SimpleNamespace
+
+    candidate = SimpleNamespace(layers=data.layers, uns={})
     candidate.uns[KEY] = encoded
     value_states(candidate)
     data.uns[KEY] = encoded

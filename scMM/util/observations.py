@@ -22,3 +22,8 @@ def observation_kind(data):
     except (TypeError, ValueError) as exc:
         raise ValueError("invalid declared observation unit") from exc
     return kind
+
+
+def missing_labels(series):
+    """An empty source identifier must never create an extra replicate."""
+    return series.isna() | series.astype(str).str.strip().eq("")

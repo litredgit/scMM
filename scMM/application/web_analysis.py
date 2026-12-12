@@ -34,7 +34,6 @@ from .result_catalog import (
     restore_report,
 )
 from .web_support import figure_view, json_view, table_view
-from .workbench import dense
 
 PREPROCESS = {
     "subset",
@@ -208,8 +207,46 @@ def analysis_settings(project):
     return result
 
 
+def observation_options(data, compact):
+    from scMM.util.observations import missing_labels
+
+    values, summaries = {}, {}
+    for key, column in data.obs.items():
+        numeric = pd.api.types.is_numeric_dtype(column)
+        deferred = (
+            compact
+            and numeric
+            and column.nunique() > 200
+            and key not in {"batch", "group", "sample", "sample_id", "subject"}
+        )
+        missing = column.isna() if numeric else missing_labels(column)
+        summaries[str(key)] = {
+            "count": int(column[~missing].nunique()),
+            "missing": int(missing.sum()),
+            "deferred": deferred,
+        }
+        if numeric:
+            finite = column.dropna().to_numpy(dtype=float)
+            finite = finite[np.isfinite(finite)]
+            if finite.size:
+                summaries[str(key)].update(min=float(finite.min()), max=float(finite.max()))
+        values[str(key)] = [] if deferred else sorted(column.dropna().astype(str).unique().tolist())
+    groups = {}
+    if {"group", "subject"} <= set(data.obs):
+        for key, rows in data.obs.groupby("group", observed=True):
+            subject = rows["subject"]
+            groups[str(key)] = int(subject[~missing_labels(subject)].nunique())
+    return values, summaries, groups
+
+
+def matrix_bytes(value):
+    if hasattr(value, "indptr"):
+        return int(value.data.nbytes + value.indices.nbytes + value.indptr.nbytes)
+    return int(value.nbytes)
+
+
 class AnalysisWorkflow:
-    def analysis_info(self, identity):
+    def analysis_info(self, identity, *, compact=False):
         from scMM.analysis.plot_scope import group_display_names
 
         from .method_reports import report_summaries
@@ -218,10 +255,14 @@ class AnalysisWorkflow:
             project = workspace.require_project()
             state = project.workspace
             data = state.require_data()
-            values = {
-                str(key): sorted(data.obs[key].dropna().astype(str).unique().tolist())
-                for key in data.obs
-            }
+            from scMM.ion.semantics import value_states
+
+            cache_key = (workspace.revision, state.token, compact)
+            cached = getattr(workspace, "observation_cache", None)
+            if cached is None or cached[0] != cache_key:
+                cached = (cache_key, observation_options(data, compact))
+                workspace.observation_cache = cached
+            values, summaries, groups = deepcopy(cached[1])
             results = sorted((set(state.results) | set(project.saved_reports)) & RESULTS.keys())
             workbench_meta = data.uns.get("scmm_workbench", {})
             has_derived_obs = "derived_obs" in workbench_meta
@@ -274,6 +315,26 @@ class AnalysisWorkflow:
                     )
                 ),
                 "observations": values,
+                "observation_summary": summaries,
+                "subject_counts": groups,
+                "value_space": value_states(data)["X"]["space"],
+                "csv_group_ready": "group" in data.obs and not summaries["group"]["missing"],
+                "layer_bytes": {key: matrix_bytes(v) for key, v in data.layers.items()},
+                "branch_bytes": {
+                    key: matrix_bytes(branch_data.X)
+                    + sum(matrix_bytes(v) for v in branch_data.layers.values())
+                    for key, entry in (project.ion_state or {}).get("branches", {}).items()
+                    if (
+                        branch_data := (
+                            data
+                            if key == project.ion_state["active_branch_id"]
+                            else entry["workspace"]["data"]
+                        )
+                    )
+                    is not None
+                }
+                if getattr(project, "ion_state", None)
+                else {},
                 "feature_columns": list(data.var.columns),
                 "history": state.history(),
                 "results": results,
@@ -309,19 +370,35 @@ class AnalysisWorkflow:
     ):
         with self.access(identity) as workspace:
             data = workspace.require_project().workspace.require_data()
-            values = dense(data.X) if sort not in {"mz", "name"} else None
-            import numpy as np
+            from scipy import sparse
 
-            scores = {
-                "mean": lambda: values.mean(axis=0),
-                "total": lambda: values.sum(axis=0),
-                "median": lambda: np.median(values, axis=0),
-                "detection": lambda: (values != 0).mean(axis=0),
-                "mz": lambda: pd.to_numeric(
-                    data.var.get("mz", pd.Series(data.var_names)), errors="coerce"
-                ).to_numpy(),
-                "name": lambda: np.asarray(data.var_names),
-            }[sort]()
+            values = data.X
+            if sparse.issparse(values) and sort in {"mean", "total", "detection"}:
+                scores = np.asarray(
+                    (values != 0).mean(axis=0)
+                    if sort == "detection"
+                    else values.mean(axis=0)
+                    if sort == "mean"
+                    else values.sum(axis=0)
+                ).ravel()
+            elif sort == "median" and sparse.issparse(values):
+                scores = np.concatenate(
+                    [
+                        np.median(values[:, i : i + 64].toarray(), axis=0)
+                        for i in range(0, data.n_vars, 64)
+                    ]
+                )
+            else:
+                scores = {
+                    "mean": lambda: values.mean(axis=0),
+                    "total": lambda: values.sum(axis=0),
+                    "median": lambda: np.median(values, axis=0),
+                    "detection": lambda: (values != 0).mean(axis=0),
+                    "mz": lambda: pd.to_numeric(
+                        data.var.get("mz", pd.Series(data.var_names)), errors="coerce"
+                    ).to_numpy(),
+                    "name": lambda: np.asarray(data.var_names),
+                }[sort]()
             order = (
                 pd.Series(scores)
                 .sort_values(ascending=not descending, kind="stable", na_position="last")
@@ -337,6 +414,10 @@ class AnalysisWorkflow:
             )
             display_names = data.var.get("display_name")
             rows = []
+            total = 0
+            if not query:
+                total = len(order)
+                order = order[offset : offset + limit]
             for j in order:
                 name = str(data.var_names[j])
                 mz = data.var.iloc[j].get("mz")
@@ -351,8 +432,11 @@ class AnalysisWorkflow:
                     query.casefold()
                     in f"{label} {mz} {' '.join(sorted(aliases.get(name, ())))}".casefold()
                 ):
-                    rows.append({"value": name, "label": label})
-            return {"total": len(rows), "rows": rows[offset : offset + limit]}
+                    if not query or offset <= total < offset + limit:
+                        rows.append({"value": name, "label": label})
+                    if query:
+                        total += 1
+            return {"total": total, "rows": rows}
 
     def qc_view(self, identity):
         with self.access(identity) as workspace:

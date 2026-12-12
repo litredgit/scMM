@@ -4,6 +4,8 @@
 import numpy as np
 import pandas as pd
 
+from scMM.util.observations import missing_labels
+
 from .exploration import matrix
 
 
@@ -13,7 +15,7 @@ def correct(data, *, layer=None, batch_key, method, covariates=(), reference=Non
         raise ValueError("请选择不同且有效的批次列与协变量。")
     if data.n_obs * data.n_vars > 10_000_000:
         raise ValueError("校正输入超过 1000 万个值，请先缩小矩阵。")
-    if data.obs[required].isna().any().any():
+    if any(missing_labels(data.obs[column]).any() for column in required):
         raise ValueError("批次及协变量必须完整。")
     batch = data.obs[batch_key].astype(str)
     labels = pd.unique(batch)

@@ -311,6 +311,19 @@ def test_format_configuration_needs_only_formatter_and_all_tracked_inputs_are_ma
     assert select(names, CONFIGURATION)["selected"]
 
 
+def test_scientific_storage_release_and_shared_ui_require_full_ci():
+    from scripts.test_blocks import needs_full_ci
+
+    for name in (
+        "scMM/analysis/statistics.py",
+        "scMM/application/projects.py",
+        "scripts/scmm_env.py",
+        "frontend/src/components/PlotView.vue",
+    ):
+        assert needs_full_ci([name])
+    assert not needs_full_ci(["docs/statistics.md"])
+
+
 def test_lightweight_ci_keeps_affected_python_but_no_browser_or_package():
     full = plan("scMM/application/time_analysis.py")
     selected = lightweight(full)

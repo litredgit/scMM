@@ -380,7 +380,7 @@ def import_matrix_csv(
     if min(values.shape) < 1:
         raise ValueError("定量矩阵至少需要一个观测和一个特征。")
     try:
-        matrix = values.apply(pd.to_numeric, errors="raise").to_numpy(dtype=np.float64)
+        matrix = values.to_numpy(dtype=np.float64)
     except (TypeError, ValueError) as exc:
         raise ValueError("矩阵含非数值或缺失值；请先明确处理，空白不会自动填零。") from exc
     if not np.isfinite(matrix).all():
@@ -428,7 +428,7 @@ def import_matrix_csv(
 
 def _mz_values(values):
     try:
-        result = pd.to_numeric(values, errors="raise").to_numpy(dtype=np.float64)
+        result = np.asarray(values, dtype=np.float64)
     except (TypeError, ValueError) as exc:
         raise ValueError("m/z 必须为有限正数。") from exc
     if not np.isfinite(result).all() or (result <= 0).any():
@@ -709,7 +709,7 @@ def _csv_package(project, module):
     data = project.workspace.require_features()
     obs = data.obs.copy()
     obs.index.name = "observation_id"
-    matrix = pd.DataFrame(dense(data.X), index=data.obs_names, columns=data.var_names)
+    matrix = pd.DataFrame(dense(data.X), index=data.obs_names.copy(), columns=data.var_names)
     identifier_header = "observation_id"
     while identifier_header in matrix.columns:
         identifier_header = "_" + identifier_header

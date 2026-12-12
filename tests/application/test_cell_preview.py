@@ -41,6 +41,7 @@ def test_preview_worker_matches_full_extraction_and_reuses_cache(tmp_path, monke
     snapshot = deepcopy(request)
     state = project.folder / "processing" / "preview-state.json"
     result = run_preview(request, state)
+    assert result["metrics"]["features"] > 0
     assert request == snapshot
     assert "preview" not in project.samples[0]
     saved = CyESIData.read_h5ad(child_path(project.folder, result["artifact"]) / "data.h5ad")
@@ -69,6 +70,7 @@ def test_preview_worker_matches_full_extraction_and_reuses_cache(tmp_path, monke
 
     monkeypatch.setattr(RawPreviewService, "open", no_open)
     reused = run_preview(request, state)
+    assert reused["metrics"] == result["metrics"]
     assert reused["reused"] and reused["artifact"] == result["artifact"]
     pd.testing.assert_frame_equal(
         reused["detection"].traces, expected.traces, check_dtype=False, check_exact=True

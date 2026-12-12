@@ -395,7 +395,22 @@ def run_batch(path):
         "started_at": utc_now(),
         "stage": "preparing",
         "samples": [
-            {"id": sample["id"], "name": sample["name"], "status": "waiting"}
+            {
+                "id": sample["id"],
+                "name": sample["name"],
+                "status": "waiting",
+                "parameter_source": sample.get("parameter_source"),
+                "effective_parameters": {
+                    k: sample["parameters"].get(k)
+                    for k in (
+                        "ref_mz",
+                        "reference_mz",
+                        "cell_snr",
+                        "feature_snr_threshold",
+                        "eic_method",
+                    )
+                },
+            }
             for sample in request["samples"]
         ],
     }

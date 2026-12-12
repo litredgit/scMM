@@ -54,7 +54,11 @@ test('preprocessing preview applies and restores the full origin', async ({ page
   await expect(page.locator('.workspace-feedback[role="status"]')).toHaveText(
     '预处理已应用，下游分析结果已失效。',
   )
+  await expect(preprocessingStep(page, 'normalize').locator('.preprocess-done')).toHaveCount(1)
   await page.getByRole('button', { name: '历史与恢复', exact: true }).click()
+  await page.getByLabel('历史层', { exact: true }).selectOption('scmm_input_0')
+  await page.getByRole('button', { name: '恢复所选层' }).click()
+  await expect(preprocessingStep(page, 'normalize').locator('.preprocess-done')).toHaveCount(0)
   await page.getByRole('button', { name: '恢复到预处理起点', exact: true }).click()
   await expect(page.locator('.workspace-feedback[role="status"]')).toHaveText(
     '已恢复完整预处理起点。',

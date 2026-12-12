@@ -267,6 +267,14 @@ const selectedRoles = computed(() => {
   roles.set(props.featureId, 'selected')
   return roles
 })
+const conflictIds = computed(
+  () =>
+    new Set(
+      (activeOverlay.value?.review_conflicts ?? []).map(
+        (row) => (row as { feature_id?: string })?.feature_id,
+      ),
+    ),
+)
 const filtered = computed(() => {
   const text = query.value.trim().toLocaleLowerCase()
   return peaks.value
@@ -283,6 +291,8 @@ const filtered = computed(() => {
       return (
         matches &&
         (!reviewFilter.value ||
+          (reviewFilter.value === 'conflict' && conflictIds.value.has(peak.feature_id)) ||
+          (reviewFilter.value === 'unverified' && label?.ms2_status !== 'matched') ||
           (reviewFilter.value === 'ambiguous' && (label?.candidate_count ?? 0) > 1) ||
           reviewFilter.value === (label?.review_state ?? 'pending'))
       )
@@ -573,6 +583,8 @@ useViewState('annotation_spectrum', {
           <select v-model="reviewFilter">
             <option value="">全部峰</option>
             <option value="ambiguous">有多候选</option>
+            <option value="conflict">历史审核冲突</option>
+            <option value="unverified">无明确二级匹配</option>
             <option value="pending">待审核</option>
             <option value="confirmed">已确认</option>
             <option value="excluded">已排除</option>

@@ -1088,3 +1088,19 @@ def test_lipid_query_feature_offset_independent_from_table_offset(workflow, monk
     payload = res.json()
     assert payload["candidate_groups"] == []
     assert len(payload["feature_candidate_groups"]) >= 1
+
+
+def test_compare_versions_by_stable_identity():
+    from scMM.application.web_lipids import version_changes
+
+    def version(ids, choice):
+        return {
+            "candidates": [{"feature_id": "f", "candidate_id": i} for i in ids],
+            "selected": {"f": [choice]},
+        }
+
+    a, b = version("abc", "a"), version("bad", "b")
+    assert version_changes(a, a) == []
+    assert version_changes(a, b) == [
+        dict(feature="f", added=1, removed=1, ranked=True, review=True)
+    ]

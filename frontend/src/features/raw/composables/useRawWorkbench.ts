@@ -4,7 +4,7 @@ import { useAuth } from '../../../stores/auth'
 import { useViewState } from '../../../api/viewState'
 import { useRawParameters } from './useRawParameters'
 import { useRawSpectra } from './useRawSpectra'
-import { useCellPreview } from './useCellPreview'
+import { useCellPreview, type CellPreviewValue } from './useCellPreview'
 
 /** Assemble owners; keep the existing raw draft keys and refs for maintenance/save restoration. */
 export function useRawWorkbench() {
@@ -17,6 +17,7 @@ export function useRawWorkbench() {
     parameters: () => form.parameters.value,
     assignParameters: form.assignParams,
   })
+  const comparisons = ref<Pick<CellPreviewValue, 'metrics' | 'parameters' | 'cell_count'>[]>([])
   const preview = useCellPreview({
     sample,
     parameters: form.valueParams,
@@ -25,6 +26,10 @@ export function useRawWorkbench() {
       spectra.plots.value = otherPlots
     },
     collected(value) {
+      comparisons.value = [
+        { metrics: value.metrics, parameters: value.parameters, cell_count: value.cell_count },
+        ...comparisons.value,
+      ].slice(0, 3)
       spectra.plots.value = { ...spectra.plots.value, cells: value }
       spectra.kind.value = 'cells'
     },
@@ -33,6 +38,7 @@ export function useRawWorkbench() {
     reset() {
       spectra.reset()
       preview.reset()
+      comparisons.value = []
     },
     edited: preview.edited,
     assigned(value) {
@@ -101,6 +107,7 @@ export function useRawWorkbench() {
     ...formState,
     ...spectraState,
     eicMethod,
+    comparisons,
     job: preview.job,
     jobNote,
     cellCount,

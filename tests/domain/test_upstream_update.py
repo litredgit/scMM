@@ -261,3 +261,28 @@ def test_msms_polarity_contradiction_is_rejected():
         msms_search(
             dataset(), measured=spectrum, library=spectrum, sample_pool="pool", polarity="positive"
         )
+
+
+def test_reserved_annotation_names_and_duplicate_headers():
+    with pytest.raises(ValueError, match="重复"):
+        read_table("id,name,name\na,x,y")
+    for key in ["status", "source_rows"]:
+        with pytest.raises(ValueError, match="status"):
+            align_annotations(
+                dataset(), read_table("id,name\na,x\na,y"), mapping={"name": key}, source_key="id"
+            )
+
+
+def test_blank_replicates_and_constant_u():
+    from scMM.analysis.statistics import differential_features
+    from scMM.application.analysis_inputs import replicate_summary
+
+    data = dataset()
+    data.obs["rep"] = ["a", "a", "b", "b", " ", " "]
+    with pytest.raises(ValueError, match="重复"):
+        association(data, x="feature:a", y="feature:c", replicate_key="rep", permutations=9)
+    with pytest.raises(ValueError, match="complete"):
+        replicate_summary(data, replicate_key="rep")
+    data.X[:] = 1
+    table = differential_features(data, "group", "a", "b")
+    assert (table.statistic == 4.5).all() and (table.p_value == 1).all()

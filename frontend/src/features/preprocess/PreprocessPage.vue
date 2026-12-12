@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ObservationValues from '../../components/ObservationValues.vue'
 import MethodPanel from '../methods/MethodPanel.vue'
 import ScientificInput from '../../components/ScientificInput.vue'
 import { useRoute } from 'vue-router'
@@ -18,6 +19,16 @@ import QualityPanel from './QualityPanel.vue'
 import BatchCorrectionForm from './BatchCorrectionForm.vue'
 import DataViewSelector from '../ions/DataViewSelector.vue'
 const store = useWorkspace()
+function spaceName(space?: string) {
+  const names: Record<string, string> = {
+    linear_abundance: '线性丰度',
+    log_abundance: '对数丰度',
+    standard_score: '标准分',
+    other: '其他变换',
+    unknown: '数值空间未声明',
+  }
+  return names[space ?? 'unknown']
+}
 const stages = [
   { key: 'remove_outliers', name: '异常值处理', group: 'core', order: 1 },
   { key: 'filter', name: '筛选', group: 'core', order: 2 },
@@ -32,11 +43,17 @@ const stages = [
 ]
 const completedOps = computed(() => {
   const ops = new Set<string>()
+  const snapshots = new Map<string, string[]>()
+  const transforms = ['normalize', 'standardize', 'transform', 'impute', 'batch_correction']
   for (const row of info.value?.history ?? []) {
     const op = String((row as Record<string, unknown>).operation ?? '')
     const params = (row as Record<string, unknown>).parameters as
       Record<string, unknown> | undefined
-    if (op === 'normalize' && params?.method) {
+    if (op === 'restore') {
+      transforms.forEach((k) => ops.delete(k))
+      for (const k of snapshots.get(String(params?.layer)) ?? []) ops.add(k)
+    } else if (op === 'outliers') ops.add('remove_outliers')
+    else if (op === 'normalize' && params?.method) {
       const m = String(params.method)
       if (m === 'log') ops.add('transform')
       else if (standardizationMethods.includes(m)) ops.add('standardize')
@@ -44,6 +61,11 @@ const completedOps = computed(() => {
     } else if (op) {
       ops.add(op)
     }
+    if (row.layer)
+      snapshots.set(
+        String(row.layer),
+        [...ops].filter((k) => transforms.includes(k)),
+      )
   }
   return ops
 })
@@ -350,11 +372,26 @@ useViewState('preprocess', {
   >
     <div class="page-title">
       <h1>预处理</h1>
+      <small
+        >{{ store.project.dataset.cells }}
+        {{ store.project.dataset.observation_kind === 'sample' ? '样本' : '细胞' }} ×
+        {{ store.project.dataset.features }} 特征 · {{ spaceName(info?.value_space) }} · ✓
+        当前生效</small
+      >
       <div class="actions">
         <button class="restore" @click="showHistory">历史与恢复</button>
       </div>
     </div>
     <DataViewSelector />
+    <ObservationValues
+      v-if="info"
+      :info="info"
+      @append="
+        (key, values) => {
+          if (info) info.observations[key] = values
+        }
+      "
+    />
     <MethodPanel kind="preprocessing" :info="info" @completed="refresh" />
     <section class="card preprocess-toolbar">
       <div class="actions preprocess-stages" role="group" aria-label="预处理操作">
@@ -660,6 +697,16 @@ useViewState('preprocess', {
       @toggle="historyOpen = ($event.target as HTMLDetailsElement).open"
     >
       <summary>历史与恢复</summary>
+      <p class="muted">
+        历史包含已被恢复替代的操作。恢复数据层保留当前行列，重置起点可找回过滤前的行列。
+      </p>
+      <p v-for="(bytes, key) in info?.layer_bytes" :key="key">
+        {{ displayName(String(key)) }} · 内存 {{ (bytes / 1048576).toFixed(2) }} MiB
+      </p>
+      <p v-for="(bytes, key) in info?.branch_bytes" :key="key">
+        分支 {{ String(key).slice(0, 8) }} · 矩阵及各层
+        {{ (bytes / 1048576).toFixed(2) }} MiB（不含起点与模型）
+      </p>
       <DataTableView :table="history" />
       <div class="field-grid">
         <label

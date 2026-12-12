@@ -141,7 +141,18 @@ def run_preview(request, state_path, *, worker=False):
             report("写入预览缓存")
             artifact = save_preview(project, sample, preview, params, before, mz_list=list_digest)
         check_inputs()
+        metadata = json.loads(
+            child_path(project.folder, artifact + "/detection.json").read_text(encoding="utf-8")
+        )
+        from statistics import median
+
+        widths = [stop - start + 1 for start, stop in detection.window_ranges]
         result = {
+            "metrics": {
+                "features": metadata["features"],
+                "zero_fraction": metadata["zero_fraction"],
+                "median_scans": median(widths) if widths else None,
+            },
             "detection": detection,
             "artifact": artifact,
             "parameters": params.to_dict(),

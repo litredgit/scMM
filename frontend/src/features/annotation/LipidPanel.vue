@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import type { AnnotationSource } from '../../api/types'
+import VersionComparison from './VersionComparison.vue'
 import AnnotationHeader from './AnnotationHeader.vue'
 import { useAnnotationSource } from './useAnnotationSource'
 import { useReadScope } from '../../api/readScope'
@@ -594,6 +595,13 @@ watch(
         </p>
       </template>
       <template #version>
+        <VersionComparison
+          v-if="info && validVersion && info.versions.filter((v) => v.valid).length > 1"
+          :key="sourceIdentity + version"
+          :version="version"
+          :source="sourceId"
+          :versions="info.versions"
+        />
         <div class="actions annotation-version">
           <label
             ><FieldLabel name="查看版本（北京时间）" /><select

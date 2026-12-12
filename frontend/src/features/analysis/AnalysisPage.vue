@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ObservationValues from '../../components/ObservationValues.vue'
 import DataViewSelector from '../ions/DataViewSelector.vue'
 import CellSpectraPanel from './components/CellSpectraPanel.vue'
 import MethodPanel from '../methods/MethodPanel.vue'
@@ -6,6 +7,16 @@ import { computed, provide, ref, watch } from 'vue'
 import { useAnalysis } from './composables/useAnalysis'
 import { analysisKey } from './types'
 import { analysisModules } from './registry'
+const guidance: Record<string, string> = {
+  embedding: '样本整体差异 · 先检查批次和预处理，再按来源或分组着色。降维图不提供显著性检验。',
+  clustering: '细胞亚群 · 选择矩阵或已有嵌入，核对稳定性，再用 Marker 描述各簇。',
+  differential: '组间差异 · 需要两个有效分组，效应量请选择线性丰度层。',
+  supervised: '分类能力 · 按来源划分训练和留出集。全数据预处理或反复调参会高估性能。',
+  network: '协同变化 · 先检查共同零值和批次影响。相关性不能确立因果关系。',
+  wgcna: '共表达模块 · 核对输入层和性状列，再查看软阈值诊断。',
+  time: '连续变化 · 伪时间需指定根点，窗口趋势需核对时间单位和排序。',
+  exploration: '变量关系 · 置换前核对独立重复身份和可交换性。',
+}
 const analysis = useAnalysis()
 provide(analysisKey, analysis)
 const {
@@ -83,8 +94,32 @@ const resultStates = computed(() => {
     v-if="store.project?.dataset && store.project.dataset.quantitation_available !== false"
     class="analysis-page"
   >
-    <div class="page-title"><h1>探索与分析</h1></div>
+    <div class="page-title">
+      <h1>探索与分析</h1>
+      <small
+        >{{ store.project.dataset.cells }}
+        {{ store.project.dataset.observation_kind === 'sample' ? '样本' : '细胞' }} ×
+        {{ store.project.dataset.features }} 特征 · {{ guidance[tab] }}</small
+      >
+      <details v-if="info?.observation_summary?.subject">
+        <summary>
+          来源 {{ info.observation_summary.subject.count }} · 缺失
+          {{ info.observation_summary.subject.missing }}
+        </summary>
+        <div>各组已填写的不同来源数（需自行核实独立性）</div>
+        <span v-for="(n, g) in info.subject_counts" :key="g">{{ g || '未分组' }} {{ n }}　</span>
+      </details>
+    </div>
     <DataViewSelector />
+    <ObservationValues
+      v-if="info"
+      :info="info"
+      @append="
+        (key, values) => {
+          if (info) info.observations[key] = values
+        }
+      "
+    />
     <nav v-if="info" class="analysis-navigation" aria-label="分析功能">
       <div v-for="group in moduleGroups" :key="group" class="analysis-group">
         <h2 class="analysis-group-name">{{ group }}</h2>

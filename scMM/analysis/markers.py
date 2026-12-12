@@ -9,10 +9,12 @@ from sklearn.model_selection import StratifiedKFold
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 
+from scMM.util.observations import missing_labels
+
 
 def classifier_markers(data, group_key, *, layer=None, cv=5, seed=42, regularization=1.0):
     labels = data.obs[group_key]
-    if labels.isna().any():
+    if missing_labels(labels).any():
         raise ValueError("分组存在缺失值，请先补齐。")
     labels = labels.astype(str).to_numpy()
     values = data.X if layer is None else data.layers[layer]

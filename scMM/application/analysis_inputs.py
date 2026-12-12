@@ -8,7 +8,7 @@ import pandas as pd
 
 from scMM.ion.identity import dataset_identity
 from scMM.ion.semantics import value_states
-from scMM.util.observations import observation_kind
+from scMM.util.observations import missing_labels, observation_kind
 
 KEY = "scmm_analysis_input_json"
 
@@ -87,7 +87,7 @@ def replicate_summary(data, *, replicate_key, group_key=None, layer=None, statis
     if statistic not in {"mean", "median", "sum"}:
         raise ValueError("statistic must be mean, median or sum")
     keys = list(dict.fromkeys([replicate_key, *([group_key] if group_key else [])]))
-    if data.obs[keys].isna().any().any():
+    if any(missing_labels(data.obs[column]).any() for column in keys):
         raise ValueError("replicate/group labels must be complete")
     matrix = data.X if layer in {None, "X"} else data.layers[layer]
     matrix = matrix.toarray() if hasattr(matrix, "toarray") else np.asarray(matrix)

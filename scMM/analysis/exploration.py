@@ -9,6 +9,7 @@ from scipy import sparse, stats
 
 from scMM.plot.colors import PALETTES
 from scMM.plot.density import density_traces
+from scMM.util.observations import missing_labels
 
 from .plot_scope import group_display_names
 
@@ -127,7 +128,7 @@ def association(
     points = pd.DataFrame({"cell_id": data.obs_names[keep], "x": a[keep], "y": b[keep]})
     dependencies = dx + dy
     if replicate_key:
-        if replicate_key not in data.obs or data.obs[replicate_key].isna().any():
+        if replicate_key not in data.obs or missing_labels(data.obs[replicate_key]).any():
             raise ValueError("重复单位列须存在且完整。")
         points["replicate"] = data.obs[replicate_key].astype(str).to_numpy()[keep]
         dependencies.append(replicate_key)

@@ -76,10 +76,10 @@ def differential_features(
         a = tests[a_mask, i].astype(np.float64, copy=False)
         b = tests[b_mask, i].astype(np.float64, copy=False)
         status = "estimated"
-        if np.ptp(np.concatenate([a, b])) == 0:
-            statistic, p_value = 0.0, 1.0
-        elif method == "mannwhitney":
+        if method == "mannwhitney":
             statistic, p_value = stats.mannwhitneyu(a, b, alternative="two-sided")
+        elif np.ptp(np.concatenate([a, b])) == 0:
+            statistic, p_value, status = np.nan, 1.0, "constant"
         elif np.ptp(a) == 0 and np.ptp(b) == 0:
             statistic, p_value, status = np.nan, np.nan, "zero_standard_error"
         else:

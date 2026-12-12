@@ -7,6 +7,8 @@ import plotly.graph_objects as go
 from scipy import sparse
 from scipy.cluster.hierarchy import leaves_list, linkage
 
+from scMM.util.observations import missing_labels
+
 from .plot_scope import plot_subset
 
 
@@ -68,12 +70,12 @@ def heatmap_figure(
     source = pd.DataFrame(matrix.T, index=features, columns=data.obs_names)
     aggregate = source.copy()
     if group_key:
-        if data.obs[group_key].isna().any():
+        if missing_labels(data.obs[group_key]).any():
             raise ValueError("热图分组不能含缺失值。")
         frame = source.T
         groups = data.obs[group_key].astype(str)
         if equal_samples:
-            if not sample_key or data.obs[sample_key].isna().any():
+            if not sample_key or missing_labels(data.obs[sample_key]).any():
                 raise ValueError("样本等权平均需要完整样本列。")
             aggregate = (
                 frame.groupby([groups, data.obs[sample_key].astype(str)], observed=True, sort=False)

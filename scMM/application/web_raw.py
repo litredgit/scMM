@@ -669,6 +669,7 @@ class RawWorkflow:
                     "parameters": result["parameters"],
                     "reused": result["reused"],
                     "cell_count": detection.cell_count,
+                    "metrics": result.get("metrics"),
                 },
             }
 

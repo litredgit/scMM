@@ -134,6 +134,8 @@ def test_equal_size_and_mtime_replacement_invalidates_both_caches(tmp_path):
     request = preflight(project, catalog)
     prepare_shared_targets(project, request)
     assert cached_shared_targets(project.folder, request) is not None
+    changed = {**request, "samples": [{**s, "id": "a" * 32} for s in request["samples"]]}
+    assert cached_shared_targets(project.folder, changed) is None
     replace_input(sample["path"])
     assert reusable_preview(project.folder, sample) is None
     assert cached_shared_targets(project.folder, request) is None

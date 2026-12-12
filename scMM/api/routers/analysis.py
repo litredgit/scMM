@@ -144,8 +144,28 @@ def figure_pdf(body: s.FigurePDF, manager: Service, identity: Identity):
 
 
 @router.get("/workspace/analysis")
-def analysis(manager: Service, identity: Identity):
-    return manager.analysis_info(identity)
+def analysis(manager: Service, identity: Identity, compact: bool = True):
+    return manager.analysis_info(identity, compact=compact)
+
+
+@router.get("/workspace/analysis/values")
+def observation_values(
+    manager: Service,
+    identity: Identity,
+    column: str,
+    revision: int,
+    query: str = "",
+    offset: int = Query(default=0, ge=0),
+):
+    with manager.access(identity) as workspace:
+        workspace.check(revision)
+        obs = workspace.require_project().workspace.require_data().obs
+        if column not in obs:
+            raise ValueError("所选字段不存在，请刷新。")
+        rows = sorted(
+            v for v in obs[column].dropna().astype(str).unique() if query.casefold() in v.casefold()
+        )
+        return {"total": len(rows), "rows": rows[offset : offset + 200]}
 
 
 @router.get("/workspace/analysis/annotated-features")

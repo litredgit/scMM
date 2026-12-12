@@ -1043,3 +1043,39 @@ class LipidWorkflow:
                 )
                 frame = pd.DataFrame(columns=[*columns.split(), "species", "chain_length"])
             return frame.to_csv(index=False).encode(), "text/csv; charset=utf-8"
+
+
+def version_changes(before, after):
+    """Compare stable candidate IDs, ranking and explicit feature decisions."""
+
+    def collect(version):
+        values = {}
+        for row in version["candidates"]:
+            values.setdefault(row["feature_id"], []).append(row["candidate_id"])
+        return values
+
+    def review(version, key):
+        return (
+            key in version["selected"],
+            sorted(version["selected"].get(key, [])),
+            version.get("annotation_names", {}).get(key, ""),
+            key in version.get("reviewed_features", []),
+        )
+
+    old, new = collect(before), collect(after)
+    keys = set(old) | set(new)
+    for version in (before, after):
+        for field in ("selected", "annotation_names", "reviewed_features"):
+            keys.update(version.get(field, []))
+    changes = []
+    for key in sorted(keys):
+        a, b = old.get(key, []), new.get(key, [])
+        left, right = set(a), set(b)
+        added, removed = len(right - left), len(left - right)
+        ranked = [i for i in a if i in right] != [i for i in b if i in left]
+        changed = review(before, key) != review(after, key)
+        if added or removed or ranked or changed:
+            changes.append(
+                dict(feature=key, added=added, removed=removed, ranked=ranked, review=changed)
+            )
+    return changes

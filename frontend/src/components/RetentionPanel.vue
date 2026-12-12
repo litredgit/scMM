@@ -401,6 +401,17 @@ function downloadRetention() {
     <div v-if="retention" class="alert" aria-label="快照与缓存保留计划">
       <p>{{ retention.policy }}</p>
       <p>{{ retention.scope }}</p>
+      <p>
+        已统计历史快照
+        {{
+          (
+            retention.items
+              .filter((r) => r.kind === '历史快照')
+              .reduce((n, r) => n + (r.bytes ?? 0), 0) / 1048576
+          ).toFixed(2)
+        }}
+        MiB（未计未知项）
+      </p>
       <p>生成时间：{{ formatTime(retention.generated_at) }}（北京时间）</p>
       <p>
         只读检查，生成后状态仍可能变化。候选逻辑大小
