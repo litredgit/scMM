@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import AnnotationHeader from './AnnotationHeader.vue'
-import AnnotationEvidencePanel from '../analysis/modules/AnnotationEvidencePanel.vue'
+import AnnotationEvidencePanel from './AnnotationEvidencePanel.vue'
 import IonEvidencePanel from '../ions/IonEvidencePanel.vue'
 import { useWorkspace } from '../../stores/workspace'
 const store = useWorkspace()

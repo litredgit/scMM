@@ -92,10 +92,20 @@ watch(
   { deep: true },
 )
 watch(axisSearch, () => void loadChoices())
+const labelReads = useReadScope(() => [
+  store.current?.workspace_id,
+  store.project?.dataset?.id,
+  store.project?.dataset?.revision,
+])
 const labels = ref<Record<string, { axis: string; enabled: boolean }>>({})
 async function read() {
-  const value = await store.read<{ labels: typeof labels.value }>('/analysis/selection-labels')
-  if (value) labels.value = value.labels
+  const accept = labelReads.begin()
+  const value = await store.read<{ labels: typeof labels.value }>(
+    '/analysis/selection-labels',
+    undefined,
+    accept,
+  )
+  if (value && accept()) labels.value = value.labels
 }
 watch(
   () =>
@@ -300,8 +310,11 @@ async function apply(toggle?: string) {
       >
     </div>
     <button
-      class="primary"
+      class="save"
       :disabled="store.busy || (mode === 'lasso' && (!gateFigure || !count))"
+      :title="
+        mode === 'lasso' && (!gateFigure || !count) ? '请先绘图并圈选至少一个有效项' : undefined
+      "
       @click="apply()"
     >
       保存标签

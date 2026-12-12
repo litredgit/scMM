@@ -38,6 +38,20 @@ test('manual ion review, quantitative views, candidate overlay and complete expo
   await page.getByText('离子关系高级参数', { exact: true }).click()
   await page.getByLabel('最高同位素阶数').fill('2')
   await page.getByLabel('每样本最少有效细胞数').fill('3')
+  await page.getByText('分子式条件同位素证据', { exact: true }).click()
+  const formulas = page
+    .locator('label')
+    .filter({ hasText: '已有分子式假设 JSON' })
+    .locator('textarea')
+  let submissions = 0
+  page.on('request', (request) => {
+    if (request.url().endsWith('/ions/run')) submissions++
+  })
+  await formulas.fill('[invalid')
+  await page.getByRole('button', { name: '后台生成候选与解释' }).click()
+  await expect(page.getByRole('alert')).toContainText('分子式假设的 JSON 格式无效')
+  expect(submissions).toBe(0)
+  await formulas.fill('[]')
   const submitted = page.waitForRequest((request) => request.url().endsWith('/ions/run'))
   await page.getByRole('button', { name: '后台生成候选与解释' }).click()
   expect((await submitted).postDataJSON().options).toMatchObject({

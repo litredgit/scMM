@@ -4,7 +4,7 @@ import { useRoute } from 'vue-router'
 import AnnotationHeader from '../annotation/AnnotationHeader.vue'
 import MethodPanel from '../methods/MethodPanel.vue'
 import { useAnnotationSource } from '../annotation/useAnnotationSource'
-import LipidPanel from '../preprocess/LipidPanel.vue'
+import LipidPanel from '../annotation/LipidPanel.vue'
 import IonRelationReview from '../ions/IonRelationReview.vue'
 import IonCompoundSearch from '../ions/IonCompoundSearch.vue'
 import CompoundSourcePanel from '../ions/CompoundSourcePanel.vue'
@@ -47,7 +47,7 @@ function toggleGroups() {
 <template>
   <section class="module-home">
     <MethodPanel v-if="source" kind="annotation" :source="source.id" @completed="annotationRun++" />
-    <LipidPanel v-if="source" :key="annotationRun" :source="source">
+    <LipidPanel v-if="source" :source="source" :refresh-signal="annotationRun">
       <template #grouping-action>
         <button
           class="preview"
@@ -63,6 +63,7 @@ function toggleGroups() {
         <IonRelationReview
           v-if="groupsMounted"
           v-show="groupsOpen"
+          :active="groupsOpen"
           :focus-feature="
             selectedTarget?.featureId ??
             (selectedTarget?.kind === 'feature' ? selectedTarget.id : '')

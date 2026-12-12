@@ -1,23 +1,15 @@
 <script setup lang="ts">
 import { useCellPreview } from '../raw/composables/useCellPreview'
+import { normalizeExtractionParams } from '../raw/extractionParameters'
 import ProcessingFields from '../raw/ProcessingFields.vue'
 import MatrixDownload from '../../components/MatrixDownload.vue'
 import { formatTime } from '../../help/time'
-import { displayName } from '../../help/labels'
 import { useViewState } from '../../api/viewState'
 import { serialPolling } from '../../api/polling'
 import { useWorkspaceReads } from '../../api/workspaceReads'
-import {
-  ref,
-  shallowRef,
-  computed,
-  watch,
-  onMounted,
-  onUnmounted,
-  onActivated,
-  onDeactivated,
-} from 'vue'
+import { ref, shallowRef, computed, watch, onUnmounted, onActivated, onDeactivated } from 'vue'
 import type { Batch, Figure } from '../../api/types'
+import type { AnalysisTransport } from '../analysis/types'
 import { useWorkspace } from '../../stores/workspace'
 import PlotView from '../../components/PlotView.vue'
 import CellWindowPlot from '../spectra/CellWindowPlot.vue'
@@ -26,6 +18,7 @@ import BatchComparison from './BatchComparison.vue'
 import BatchSpectrum from './BatchSpectrum.vue'
 import FeatureSource from './FeatureSource.vue'
 import PreflightSamples from './PreflightSamples.vue'
+import SampleParameterMatrix from './SampleParameterMatrix.vue'
 const store = useWorkspace()
 const featureSourcePending = ref(false)
 const reviewPhase = ref('')
@@ -157,16 +150,6 @@ const preparationStale = computed(() => {
     preparationConfigurations.value[key] !== spectrumConfiguration.value
   )
 })
-watch(
-  () => prepared.value?.path,
-  (key) => {
-    if (key && !(key in preparationConfigurations.value))
-      preparationConfigurations.value = {
-        ...preparationConfigurations.value,
-        [key]: spectrumConfiguration.value,
-      }
-  },
-)
 async function loadSpectrumParameters() {
   spectrumParameters.value = {}
   if (!store.project) return
@@ -256,47 +239,37 @@ function label(status: string) {
 async function refresh(isCurrent: () => boolean) {
   if (!store.project) return
   const result = await store.refreshBatches()
-  if (result && isCurrent()) {
-    preparations.value = result.filter((batch) => batch.prepare_only)
-    const extractions = result.filter((batch) => !batch.prepare_only)
-    batchList.value = extractions
-    const running = result.find((b) => ['queued', 'running'].includes(b.status))
-    if (running) store.task = `提取：${running.message}`
-    else if (store.task.startsWith('提取：')) store.task = '提取已结束，等待人工审核'
-    if (!extractions.some((b) => b.path === path.value)) path.value = extractions[0]?.path ?? ''
-    const batch = selected.value
-    if (
-      batch &&
-      !['queued', 'running'].includes(batch.status) &&
-      !selections.value[path.value]?.initialized
-    ) {
-      included.value = batch.samples.filter((s) => s.status === 'succeeded').map((s) => s.id)
-      rememberSelection()
-    } else
-      included.value = included.value.filter((id) =>
-        batch?.samples.some((s) => s.id === id && s.status === 'succeeded'),
-      )
-  }
+  if (!result || !isCurrent()) return
+  preparations.value = result.filter((batch) => batch.prepare_only)
+  const extractions = result.filter((batch) => !batch.prepare_only)
+  batchList.value = extractions
+  const running = result.find((b) => ['queued', 'running'].includes(b.status))
+  if (running) store.task = `提取：${running.message}`
+  else if (store.task.startsWith('提取：')) store.task = '提取已结束，等待人工审核'
+  if (!extractions.some((b) => b.path === path.value)) path.value = extractions[0]?.path ?? ''
+  const batch = selected.value
+  if (
+    batch &&
+    !['queued', 'running'].includes(batch.status) &&
+    !selections.value[path.value]?.initialized
+  ) {
+    included.value = batch.samples.filter((s) => s.status === 'succeeded').map((s) => s.id)
+    rememberSelection()
+  } else
+    included.value = included.value.filter((id) =>
+      batch?.samples.some((s) => s.id === id && s.status === 'succeeded'),
+    )
+  if (!active.value) polling.stop()
 }
 const polling = serialPolling(refresh, 2000, (cause) => {
   store.error = cause instanceof Error ? cause.message : String(cause)
 })
-watch(
-  () => store.project?.path,
-  () => {
-    selections.value = {}
-    path.value = ''
-    included.value = []
-    checked.value = undefined
-    figures.value = []
-    batchList.value = []
-    preparations.value = []
-    zeroPercent.value = ''
-    featureDecisions.value = {}
-    void polling.refresh()
-  },
-  { immediate: true },
-)
+let pageActive = true
+function refreshBatches() {
+  if (!pageActive || !store.project) return Promise.resolve()
+  polling.start(false)
+  return polling.refresh()
+}
 watch(path, () => {
   signalFigure.value = undefined
   signalSample.value = ''
@@ -315,14 +288,27 @@ watch(path, () => {
 watch(
   () => store.current?.revision,
   () => {
-    if (!applyingParameters.value) checked.value = undefined
+    if (!applyingParameters.value && checked.value) {
+      if (pendingCount.value) preflightStale.value = true
+      else checked.value = undefined
+    }
     figures.value = []
   },
 )
-onMounted(() => polling.start())
-onActivated(() => polling.start())
-onDeactivated(polling.stop)
-onUnmounted(polling.stop)
+onActivated(() => {
+  if (pageActive) return
+  pageActive = true
+  void refreshBatches()
+})
+onDeactivated(() => {
+  pageActive = false
+  polling.stop()
+})
+onUnmounted(() => {
+  pageActive = false
+  polling.stop()
+  delete store.drafts['逐样本提取参数']
+})
 async function preflight() {
   checked.value = await store.inspect('/extraction/preflight')
 }
@@ -350,7 +336,7 @@ async function submitExtraction(retry = false) {
     }),
   })
   if (result) {
-    await polling.refresh()
+    await refreshBatches()
     path.value = result.path
   }
 }
@@ -361,7 +347,7 @@ async function prepareSpectrum() {
       ...preparationConfigurations.value,
       [result.path]: spectrumConfiguration.value,
     }
-    await polling.refresh()
+    await refreshBatches()
   }
 }
 async function stopPreparation() {
@@ -400,25 +386,25 @@ watch(pendingCount, (count) => {
   store.drafts['逐样本提取参数'] = count > 0
 })
 async function applyAndStart() {
+  let startedPath = ''
   await store.analysisTransaction(async (api) => {
-    const edits = pendingParameters.value
-    if (!Object.keys(edits).length) return
     applyingParameters.value = true
     try {
-      await api.mutate('/parameters/rows', { edits }, 'PUT')
-      markApplied(edits)
-      preflightStale.value = true
+      if (!(await applyParameterEdits(api))) return
       const result = await api.command<{ path: string }>('/extraction/start', {
         prepared_path: prepared.value?.path,
         excluded: excluded.value,
         max_zero_frac: zeroLimit.value,
       })
-      if (result) path.value = result.path
+      if (result) startedPath = result.path
     } finally {
       applyingParameters.value = false
     }
   })
-  if (path.value) await polling.refresh()
+  if (startedPath) {
+    await refreshBatches()
+    path.value = startedPath
+  }
 }
 function markApplied(edits: Record<string, unknown>) {
   for (const [key, values] of Object.entries(edits))
@@ -492,18 +478,46 @@ function showSignal(id: string) {
   if (signalSample.value) void loadSignal()
 }
 async function saveParameters(id?: string) {
-  const edits = id ? { [id]: parameterDrafts.value[id] } : parameterDrafts.value
-  applyingParameters.value = true
-  try {
-    if (
-      await store.mutate('/parameters/rows', { edits }, 'PUT', '逐样本参数已应用，请重新预检。')
-    ) {
-      markApplied(edits)
-      preflightStale.value = true
+  await store.analysisTransaction(async (api) => {
+    applyingParameters.value = true
+    try {
+      if (await applyParameterEdits(api, id)) store.notice = '逐样本参数已应用，请重新预检。'
+    } finally {
+      applyingParameters.value = false
     }
-  } finally {
-    applyingParameters.value = false
+  })
+}
+async function applyParameterEdits(api: AnalysisTransport, id?: string) {
+  const edits: Record<string, Record<string, unknown>> = {}
+  const expected: Record<string, Record<string, unknown>> = {}
+  for (const [key, draft] of Object.entries(pendingParameters.value)) {
+    if (id && key !== id) continue
+    const baseline = normalizeExtractionParams(JSON.parse(appliedParameters.value[key] ?? '{}'))
+    const values = normalizeExtractionParams(draft)
+    const changed = parameterKeys.value.filter(
+      (field) => JSON.stringify(values[field]) !== JSON.stringify(baseline[field]),
+    )
+    if (!changed.length) {
+      markApplied({ [key]: draft })
+      continue
+    }
+    edits[key] = Object.fromEntries(changed.map((field) => [field, values[field]]))
+    expected[key] = Object.fromEntries(changed.map((field) => [field, baseline[field]]))
   }
+  if (!Object.keys(edits).length) return false
+  const updated = await api.mutate('/parameters/rows', { edits, expected }, 'PUT')
+  if (!updated || api.isCurrent?.() === false) return false
+  const manifest = updated.project?.manifest
+  for (const sample of manifest?.samples ?? []) {
+    if (!(sample.id in edits) || !sample.parameters) continue
+    const values = { ...sample.parameters }
+    if (manifest?.parameters.method_plugins)
+      values.method_plugins = manifest.parameters.method_plugins
+    parameterDrafts.value[sample.id] = values
+    markApplied({ [sample.id]: values })
+  }
+  preflightStale.value = true
+  return true
 }
 function copyParameters(id: string, field?: string) {
   for (const key of Object.keys(parameterDrafts.value)) {
@@ -514,6 +528,30 @@ function copyParameters(id: string, field?: string) {
     else parameterDrafts.value[key] = JSON.parse(JSON.stringify(parameterDrafts.value[id]!))
   }
 }
+watch(
+  () => store.project?.path,
+  () => {
+    polling.stop()
+    selections.value = {}
+    path.value = ''
+    included.value = []
+    checked.value = undefined
+    figures.value = []
+    batchList.value = []
+    preparations.value = []
+    zeroPercent.value = ''
+    featureDecisions.value = {}
+    preparationConfigurations.value = {}
+    signalSample.value = ''
+    signalFigure.value = undefined
+    previewFigure.value = undefined
+    spectrumParameters.value = {}
+    parameterDrafts.value = {}
+    appliedParameters.value = {}
+    void refreshBatches()
+  },
+  { immediate: true },
+)
 useViewState('extraction', {
   path,
   included,
@@ -571,12 +609,19 @@ useViewState('extraction', {
           <button class="preview" @click="loadSpectrumParameters">重试</button>
         </p>
         <button
-          class="save"
+          class="primary"
           :disabled="
             store.busy ||
             active ||
             loadingSpectrumParameters ||
             !Object.keys(spectrumParameters).length
+          "
+          :title="
+            store.busy || active
+              ? '当前有任务运行，请稍后'
+              : !Object.keys(spectrumParameters).length
+                ? '正在等待合谱参数加载'
+                : ''
           "
           @click="applySpectrumParameters"
         >
@@ -593,6 +638,17 @@ useViewState('extraction', {
             !!pendingCount ||
             !store.project.manifest.samples.length
           "
+          :title="
+            !store.project.manifest.samples.length
+              ? '请先登记原始样本'
+              : pendingCount
+                ? '存在未完成的前置任务'
+                : featureSourcePending
+                  ? '特征来源尚未就绪'
+                  : store.busy || active
+                    ? '当前有任务运行'
+                    : ''
+          "
           @click="prepareSpectrum"
         >
           生成叠加谱
@@ -600,6 +656,7 @@ useViewState('extraction', {
         <span v-if="prepared" role="status">{{ prepared.message }}</span>
         <button
           v-if="prepared && ['queued', 'running'].includes(prepared.status)"
+          class="restore"
           :disabled="store.busy || prepared.stop_requested"
           @click="stopPreparation"
         >
@@ -675,7 +732,21 @@ useViewState('extraction', {
           开始提取</button
         ><button
           class="primary"
-          :disabled="store.busy || active || featureSourcePending || !!pendingCount || !path"
+          :disabled="
+            store.busy ||
+            active ||
+            featureSourcePending ||
+            !!pendingCount ||
+            !selected ||
+            (!counts.failed && !['failed', 'stopped', 'interrupted'].includes(selected.status))
+          "
+          :title="
+            !selected
+              ? '请先选择提取批次'
+              : !counts.failed && !['failed', 'stopped', 'interrupted'].includes(selected.status)
+                ? '当前批次没有失败或中断的样本可重试'
+                : undefined
+          "
           @click="start(true)"
         >
           重试失败批次
@@ -698,130 +769,34 @@ useViewState('extraction', {
           </button>
         </template>
       </div>
-      <template v-if="checked"
-        ><h3>逐样本细胞提取参数</h3>
-        <div class="actions parameter-display">
-          <button :aria-pressed="!compareParameters" @click="compareParameters = false">
-            逐样本编辑
-          </button>
-          <button :aria-pressed="compareParameters" @click="compareParameters = true">
-            按组对照
-          </button>
-          <span>{{ parameterIds.length }} 个样本</span>
-        </div>
-        <div v-if="!compareParameters && parameterSample" class="sample-parameter-editor">
-          <aside class="sample-parameter-list" aria-label="参数样本">
-            <button
-              v-for="id in parameterIds"
-              :key="id"
-              :aria-pressed="id === parameterSample"
-              @click="parameterSample = id"
-            >
-              {{ sampleNames[id] || id }}
-              <small>{{
-                store.project.manifest.samples.find((row) => row.id === id)?.parameters
-                  ? '样本例外'
-                  : '项目默认'
-              }}</small>
-            </button>
-          </aside>
-          <div class="sample-parameter-fields" data-scmm-view-state>
-            <ProcessingFields
-              :key="parameterSample"
-              v-model="parameterDrafts[parameterSample]!"
-              :fields="parameterKeys"
-              :sections="parameterSections"
-              :aria-prefix="parameterSample"
-              :disabled="active || store.busy"
-            />
-            <div class="actions parameter-editor-actions">
-              <button
-                class="primary"
-                :disabled="active || store.busy"
-                @click="saveParameters(parameterSample)"
-              >
-                应用当前样本参数
-              </button>
-              <button
-                class="secondary"
-                :disabled="active || store.busy || parameterIds.length < 2"
-                @click="copyParameters(parameterSample)"
-              >
-                复制整套到全部草稿
-              </button>
-              <label
-                >复制单项<select v-model="copyField" aria-label="要复制的参数">
-                  <option value="">选择参数</option>
-                  <optgroup
-                    v-for="section in parameterSections"
-                    :key="section.title"
-                    :label="section.title"
-                  >
-                    <option v-for="field in section.fields" :key="field" :value="field">
-                      {{ displayName(field) }}
-                    </option>
-                  </optgroup>
-                </select></label
-              >
-              <button
-                :disabled="active || store.busy || !copyField || parameterIds.length < 2"
-                @click="copyParameters(parameterSample, copyField)"
-              >
-                复制该项到全部草稿
-              </button>
-              <button class="save" :disabled="active || store.busy" @click="saveParameters()">
-                应用全部样本参数
-              </button>
-            </div>
-          </div>
-        </div>
-        <template v-else-if="compareParameters">
-          <label data-scmm-view-state
-            >对照参数组<select v-model="comparisonSection" @change="comparisonPage = 0">
-              <option v-for="section in parameterSections" :key="section.title">
-                {{ section.title }}
-              </option>
-            </select></label
-          >
-          <div class="table-scroll parameter-comparison">
-            <table>
-              <thead>
-                <tr>
-                  <th>样本</th>
-                  <th v-for="key in comparisonFields" :key="key"><FieldLabel :name="key" /></th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr v-for="[id, values] in parameterRows" :key="id">
-                  <td>
-                    <button class="text-button" @click="editSampleParameters(id)">
-                      {{ sampleNames[id] || id }}
-                    </button>
-                  </td>
-                  <td v-for="key in comparisonFields" :key="key">
-                    {{ displayParameter(values[key]) }}
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-          <div v-if="parameterIds.length > 25" class="actions">
-            <button :disabled="!comparisonPage" @click="comparisonPage--">上一页参数</button>
-            <span>{{ comparisonPage + 1 }} / {{ Math.ceil(parameterIds.length / 25) }}</span>
-            <button
-              :disabled="(comparisonPage + 1) * 25 >= parameterIds.length"
-              @click="comparisonPage++"
-            >
-              下一页参数
-            </button>
-          </div>
-        </template>
+      <template v-if="checked">
+        <SampleParameterMatrix
+          v-model:compare-parameters="compareParameters"
+          v-model:parameter-sample="parameterSample"
+          v-model:copy-field="copyField"
+          v-model:comparison-section="comparisonSection"
+          v-model:comparison-page="comparisonPage"
+          :busy="store.busy"
+          :active="active"
+          :parameter-ids="parameterIds"
+          :parameter-keys="parameterKeys"
+          :parameter-sections="parameterSections"
+          :parameter-drafts="parameterDrafts"
+          :samples="store.project.manifest.samples"
+          :sample-names="sampleNames"
+          :comparison-fields="comparisonFields"
+          :parameter-rows="parameterRows"
+          :display-parameter="displayParameter"
+          @save-parameters="saveParameters"
+          @copy-parameters="copyParameters"
+          @edit-sample-parameters="editSampleParameters"
+        />
         <p v-if="preflightStale" class="state-note">参数已变更，请重新检查参数与输入。</p>
         <button class="save" :disabled="preflightStale" @click="downloadPreflight">
           下载预检 JSON
         </button>
-        <PreflightSamples :samples="checkedSamples"
-      /></template>
+        <PreflightSamples :samples="checkedSamples" />
+      </template>
     </details>
     <div class="card batch-task-panel">
       <div class="section-heading">
@@ -841,7 +816,7 @@ useViewState('extraction', {
             </option>
           </select></label
         >
-        <button @click="polling.refresh()" :disabled="store.busy" class="preview">刷新批次</button>
+        <button @click="refreshBatches" :disabled="store.busy" class="preview">刷新批次</button>
         <MatrixDownload
           v-if="selected"
           :key="`${path}:${selected.status}`"
@@ -855,7 +830,7 @@ useViewState('extraction', {
             :path="selected.path.slice(0, -'/state.json'.length)"
             scope="batches"
             :disabled="active"
-            @changed="polling.refresh()"
+            @changed="refreshBatches"
           />
           <div class="actions">
             <button
@@ -887,8 +862,28 @@ useViewState('extraction', {
             <button :disabled="store.busy || active || !included.length" @click="clearSelection">
               清空选择
             </button>
+            <div class="actions batch-review-actions">
+              <button
+                class="preview"
+                :disabled="
+                  store.busy || !included.length || ['queued', 'running'].includes(selected.status)
+                "
+                @click="review(true)"
+              >
+                比较所选成功样本的 QC</button
+              ><button
+                class="primary"
+                :disabled="
+                  store.busy || !included.length || ['queued', 'running'].includes(selected.status)
+                "
+                @click="review()"
+              >
+                建立当前数据集
+              </button>
+            </div>
           </div>
-          <div class="table-scroll batch-sample-table" :class="{ 'signal-expanded': signalSample }">
+          <p v-if="reviewPhase" role="status">{{ reviewPhase }}</p>
+          <div class="table-scroll batch-sample-table">
             <table>
               <thead>
                 <tr>
@@ -902,98 +897,76 @@ useViewState('extraction', {
                 </tr>
               </thead>
               <tbody>
-                <template v-for="s in selected.samples" :key="s.id"
-                  ><tr>
-                    <td class="batch-include">
-                      <input
-                        v-if="s.status === 'succeeded'"
-                        v-model="included"
-                        :aria-label="`${s.name} · ${s.cells} 细胞`"
-                        type="checkbox"
-                        :value="s.id"
-                        :disabled="store.busy || ['queued', 'running'].includes(selected.status)"
-                        @change="rememberSelection"
-                      />
-                      <span v-else aria-hidden="true">—</span>
-                    </td>
-                    <td>{{ s.name }}</td>
-                    <td>
-                      <span class="batch-row-state" :data-status="s.status">{{
-                        label(s.status)
-                      }}</span>
-                    </td>
-                    <td class="batch-count">{{ s.cells ?? '—' }}</td>
-                    <td class="batch-count">{{ s.features ?? '—' }}</td>
-                    <td>{{ s.error || '—' }}</td>
-                    <td>
-                      <button
-                        class="preview"
-                        :disabled="store.busy || s.status !== 'succeeded'"
-                        :aria-expanded="signalSample === s.id"
-                        @click="showSignal(s.id)"
-                      >
-                        {{ signalSample === s.id ? '收起信号' : '查看信号' }}
-                      </button>
-                    </td>
-                  </tr>
-                  <tr v-if="signalSample === s.id">
-                    <td colspan="7">
-                      <p v-if="signalLoading" role="status">正在读取信号…</p>
-                      <p v-if="signalError" role="alert">
-                        {{ signalError }} <button class="preview" @click="loadSignal">重试</button>
-                      </p>
-                      <label
-                        >批次信号<select
-                          v-model="signalTic"
-                          :disabled="store.busy || signalLoading"
-                          @change="loadSignal"
-                        >
-                          <option :value="false">参考离子 EIC</option>
-                          <option :value="true">已保存的 MS1 TIC</option>
-                        </select></label
-                      >
-                      <CellWindowPlot
-                        v-if="signalFigure"
-                        :figure="signalFigure"
-                        name="extraction-signal"
-                      />
-                    </td>
-                  </tr>
-                </template>
+                <tr v-for="s in selected.samples" :key="s.id">
+                  <td class="batch-include">
+                    <input
+                      v-if="s.status === 'succeeded'"
+                      v-model="included"
+                      :aria-label="`${s.name} · ${s.cells} 细胞`"
+                      type="checkbox"
+                      :value="s.id"
+                      :disabled="store.busy || ['queued', 'running'].includes(selected.status)"
+                      @change="rememberSelection"
+                    />
+                    <span v-else aria-hidden="true">—</span>
+                  </td>
+                  <td>{{ s.name }}</td>
+                  <td>
+                    <span class="batch-row-state" :data-status="s.status">{{
+                      label(s.status)
+                    }}</span>
+                  </td>
+                  <td class="batch-count">{{ s.cells ?? '—' }}</td>
+                  <td class="batch-count">{{ s.features ?? '—' }}</td>
+                  <td>{{ s.error || '—' }}</td>
+                  <td>
+                    <button
+                      class="preview"
+                      :disabled="store.busy || s.status !== 'succeeded'"
+                      :aria-expanded="signalSample === s.id"
+                      @click="showSignal(s.id)"
+                    >
+                      {{ signalSample === s.id ? '收起信号' : '查看信号' }}
+                    </button>
+                  </td>
+                </tr>
               </tbody>
             </table>
           </div>
-          <p v-if="reviewPhase" role="status">{{ reviewPhase }}</p>
-          <div class="actions batch-review-actions">
-            <button
-              class="preview"
-              :disabled="
-                store.busy || !included.length || ['queued', 'running'].includes(selected.status)
-              "
-              @click="review(true)"
-            >
-              比较所选成功样本的 QC</button
-            ><button
-              class="primary"
-              :disabled="
-                store.busy || !included.length || ['queued', 'running'].includes(selected.status)
-              "
-              @click="review()"
-            >
-              建立当前数据集
-            </button>
+          <div v-if="signalSample" class="card review-signal-panel">
+            <div class="actions">
+              <strong>样本信号 · {{ sampleNames[signalSample] || signalSample }}</strong>
+              <label
+                >批次信号<select
+                  v-model="signalTic"
+                  :disabled="store.busy || signalLoading"
+                  @change="loadSignal"
+                >
+                  <option :value="false">参考离子 EIC</option>
+                  <option :value="true">已保存的 MS1 TIC</option>
+                </select></label
+              >
+              <button @click="signalSample = ''">收起信号</button>
+            </div>
+            <p v-if="signalLoading" role="status">正在读取信号…</p>
+            <p v-if="signalError" role="alert">
+              {{ signalError }} <button class="preview" @click="loadSignal">重试</button>
+            </p>
+            <CellWindowPlot v-if="signalFigure" :figure="signalFigure" name="extraction-signal" />
           </div>
           <BatchSpectrum
             v-if="!['queued', 'running'].includes(selected.status)"
             :key="selected.path"
             :batch="selected"
           />
-          <PlotView
-            v-for="(figure, i) in figures"
-            :key="i"
-            :figure="figure"
-            :name="`batch-qc-${i}`"
-          />
+          <div v-if="figures.length" class="qc-figures">
+            <PlotView
+              v-for="(figure, i) in figures"
+              :key="i"
+              :figure="figure"
+              :name="`batch-qc-${i}`"
+            />
+          </div>
         </section>
       </template>
 
@@ -1034,16 +1007,24 @@ useViewState('extraction', {
   font-variant-numeric: tabular-nums;
 }
 .batch-review-actions {
-  justify-content: flex-end;
+  margin-left: auto;
+  margin-top: 0;
   margin-bottom: 0;
 }
 .batch-sample-table {
+  max-height: 410px;
+  overflow: auto;
   border: 1px solid var(--border);
   border-radius: var(--control-radius);
 }
-.batch-sample-table:not(.signal-expanded) {
-  max-height: 410px;
-  overflow: auto;
+.review-signal-panel {
+  margin: 12px 0;
+}
+.qc-figures {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  margin-top: 12px;
 }
 .batch-sample-table th {
   position: sticky;
@@ -1075,60 +1056,5 @@ useViewState('extraction', {
   color: #284b55;
   font-size: 16px;
   font-weight: 600;
-}
-.sample-parameter-editor {
-  display: grid;
-  grid-template-columns: minmax(140px, 200px) minmax(0, 1fr);
-  align-items: start;
-  gap: 10px;
-}
-.sample-parameter-list {
-  max-height: 410px;
-  overflow: auto;
-  display: grid;
-  gap: 4px;
-}
-.sample-parameter-list button {
-  justify-content: flex-start;
-  text-align: left;
-  overflow-wrap: anywhere;
-}
-.sample-parameter-list small {
-  display: block;
-}
-.parameter-display button[aria-pressed='true'],
-.sample-parameter-list button[aria-pressed='true'] {
-  background: #e4f2f4;
-  border-color: var(--teal);
-}
-.sample-parameter-fields {
-  min-width: 0;
-}
-.sample-parameter-fields :deep(.parameter-sections) {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  align-items: start;
-  gap: 6px;
-}
-.sample-parameter-fields :deep(.parameter-section) {
-  margin: 0;
-  padding: 7px 9px;
-  border: 1px solid var(--border);
-  border-radius: var(--control-radius);
-  background: var(--panel-soft);
-}
-.parameter-editor-actions {
-  flex-wrap: wrap;
-  align-items: end;
-}
-.parameter-comparison {
-  max-height: 430px;
-  overflow: auto;
-}
-.parameter-comparison th {
-  position: sticky;
-  top: 0;
-  z-index: 1;
-  white-space: normal;
 }
 </style>

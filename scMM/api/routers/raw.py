@@ -141,8 +141,9 @@ class ParameterRows(BaseModel):
     model_config = ConfigDict(extra="forbid")
     revision: int
     edits: dict[str, dict] = Field(min_length=1, max_length=10000)
+    expected: dict[str, dict] | None = Field(default=None, max_length=10000)
 
 
 @router.put("/workspace/parameters/rows")
 def edit_parameter_rows(body: ParameterRows, manager: Service, identity: Identity):
-    return manager.edit_parameter_rows(identity, body.revision, body.edits)
+    return manager.edit_parameter_rows(identity, body.revision, body.edits, expected=body.expected)

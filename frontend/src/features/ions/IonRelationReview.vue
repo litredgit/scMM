@@ -4,7 +4,10 @@ import { ionPath, type IonTable } from '../../api/ions'
 import { serialPolling } from '../../api/polling'
 import DataTableView from '../../components/DataTable.vue'
 import { useIonSource, ids, useIonPolarity } from './useIonSource'
-const props = withDefaults(defineProps<{ focusFeature?: string }>(), { focusFeature: '' })
+const props = withDefaults(defineProps<{ focusFeature?: string; active?: boolean }>(), {
+  focusFeature: '',
+  active: true,
+})
 const {
   store,
   info,
@@ -66,6 +69,22 @@ const groupId = ref(''),
 const focusedOnly = ref(true)
 const availableSpecies = computed(
   () => info.value?.species.filter((row) => row.polarity === polarity.value) ?? [],
+)
+function parseJson<T>(value: unknown, fallback: T): T {
+  if (typeof value !== 'string' || !value.trim()) return fallback
+  try {
+    return JSON.parse(value) as T
+  } catch {
+    return fallback
+  }
+}
+watch(
+  () => [tableKind.value, focusedOnly.value, annotation.value, props.focusFeature],
+  () => {
+    offset.value = 0
+    overlayTarget.value = ''
+  },
+  { flush: 'sync' },
 )
 watch(
   () => [
@@ -144,6 +163,20 @@ async function reviewRelation(id: string, decision: string) {
   await loadGroupRelations()
 }
 async function run() {
+  const text = formulaHypotheses.value.trim()
+  let formulas: unknown = []
+  if (text) {
+    try {
+      formulas = JSON.parse(text)
+    } catch {
+      throw new Error('已有分子式假设的 JSON 格式无效，请修正后重试。')
+    }
+  }
+  if (
+    !Array.isArray(formulas) ||
+    formulas.some((row) => !row || typeof row !== 'object' || Array.isArray(row))
+  )
+    throw new Error('已有分子式假设须为 JSON 对象数组。')
   await command('run', {
     root_id: root.value,
     request_id: crypto.randomUUID(),
@@ -154,7 +187,7 @@ async function run() {
       max_isotope_order: maxIsotopeOrder.value,
       min_valid_cells: minValidCells.value,
       resolution_200: resolution.value ?? null,
-      formula_hypotheses: JSON.parse(formulaHypotheses.value),
+      formula_hypotheses: formulas,
     },
   })
 }
@@ -173,11 +206,14 @@ async function acceptGroup(decision: string) {
 }
 function chooseGroup(row: Record<string, unknown>) {
   groupId.value = String(row.ec_id)
-  const previous =
-    row.selection && typeof row.selection === 'string' ? JSON.parse(row.selection) : undefined
-  hypothesisId.value = previous?.hypothesis_id ?? ''
-  relationIds.value = (previous?.relation_ids ?? []).join(',')
-  quantifier.value = previous?.quantifier_feature_id ?? ''
+  const previous = parseJson<{
+    hypothesis_id?: string
+    relation_ids?: string[]
+    quantifier_feature_id?: string
+  }>(row.selection, {})
+  hypothesisId.value = previous.hypothesis_id ?? ''
+  relationIds.value = (previous.relation_ids ?? []).join(',')
+  quantifier.value = previous.quantifier_feature_id ?? ''
   if (source.value)
     selectTarget({
       source: root.value,
@@ -185,8 +221,8 @@ function chooseGroup(row: Record<string, unknown>) {
       kind: 'ec',
       id: groupId.value,
       version: version.value,
-      members: typeof row.feature_ids === 'string' ? JSON.parse(row.feature_ids) : [],
-      quantifier: previous?.quantifier_feature_id,
+      members: parseJson<string[]>(row.feature_ids, []),
+      quantifier: previous.quantifier_feature_id,
     })
 }
 function toggleSupport(id: string, checked: boolean) {
@@ -202,21 +238,34 @@ const selectedGroup = computed(() =>
 )
 const hypotheses = computed<
   { hypothesis_id: string; members: Record<string, unknown>; neutral_mass: number | null }[]
->(() => {
-  const value = selectedGroup.value?.hypotheses
-  return typeof value === 'string' ? JSON.parse(value) : []
-})
+>(() => parseJson(selectedGroup.value?.hypotheses, []))
 const polling = serialPolling(
   async () => {
-    if (!store.busy && info.value?.tasks.some((row) => ['queued', 'running'].includes(row.status)))
+    if (
+      props.active &&
+      !store.busy &&
+      info.value?.tasks.some((row) => ['queued', 'running'].includes(row.status))
+    )
       await refresh()
   },
   1500,
   () => {},
 )
-polling.start(false)
+watch(
+  () => props.active,
+  (active) => {
+    if (active) {
+      void refresh()
+      polling.start(false)
+    } else polling.stop()
+  },
+  { immediate: true },
+)
 onActivated(() => {
-  polling.start(false)
+  if (props.active) {
+    void refresh()
+    polling.start(false)
+  }
 })
 onDeactivated(polling.stop)
 onUnmounted(() => {
@@ -417,9 +466,12 @@ async function reviewOverlay(decision: string) {
             </button>
           </div>
           <p v-if="table">
-            共 {{ table.total }} 行；显示 {{ offset + 1 }}–{{
-              Math.min(offset + 100, table.total)
-            }}。下载不受分页限制。
+            <template v-if="table.total === 0">共 0 行。</template>
+            <template v-else>
+              共 {{ table.total }} 行；显示 {{ offset + 1 }}–{{
+                Math.min(offset + 100, table.total)
+              }}。下载不受分页限制。
+            </template>
           </p>
           <label
             v-if="focusFeature && ['groups', 'relations'].includes(tableKind)"
@@ -480,6 +532,7 @@ async function reviewOverlay(decision: string) {
                         否定
                       </button>
                       <button
+                        class="restore"
                         :disabled="store.busy || row.review === 'pending'"
                         @click="reviewRelation(String(row.relation_id), 'pending')"
                       >
@@ -608,7 +661,7 @@ async function reviewOverlay(decision: string) {
             />
             <RouterLink to="/annotation/evidence">查看或关联此组的证据 →</RouterLink>
           </div>
-          <div class="actions">
+          <div v-if="tableKind === 'groups' || groupId" class="actions">
             <button
               class="primary"
               :disabled="store.busy || !groupId || !hypothesisId || !reason"

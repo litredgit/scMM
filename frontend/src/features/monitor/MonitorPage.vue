@@ -2,6 +2,7 @@
 import { formatTime } from '../../help/time'
 import { computed, onActivated, onDeactivated, onUnmounted, ref } from 'vue'
 import { request } from '../../api/client'
+import { serialPolling } from '../../api/polling'
 import { useAuth } from '../../stores/auth'
 import MonitorTrend from './MonitorTrend.vue'
 type Decision = {
@@ -87,9 +88,9 @@ const metric = ref('host_cpu'),
   username = ref(''),
   action = ref(''),
   offset = ref(0)
-let timer: number | undefined,
-  active = false,
+let active = false,
   serial = 0,
+  eventsSerial = 0,
   historyAt = 0
 const now = ref(Date.now() / 1000)
 const stale = computed(
@@ -109,15 +110,16 @@ function showEvents(delta = 0) {
 }
 async function loadEvents() {
   eventError.value = ''
+  const token = ++eventsSerial
   try {
     const data = await request<{ items: typeof events.value; counts_24h: typeof counts.value }>(
       `/admin/monitor/events?username=${encodeURIComponent(username.value)}&action=${encodeURIComponent(action.value)}&offset=${offset.value}`,
     )
-    if (!active) return
+    if (!active || token !== eventsSerial) return
     events.value = data.items
     counts.value = data.counts_24h
   } catch (e) {
-    eventError.value = (e as Error).message
+    if (active && token === eventsSerial) eventError.value = (e as Error).message
   }
 }
 async function refresh() {
@@ -149,19 +151,26 @@ async function refresh() {
     loading.value = false
   }
 }
+const polling = serialPolling(
+  async () => {
+    now.value = Date.now() / 1000
+    await refresh()
+  },
+  5000,
+  (e) => {
+    error.value = e instanceof Error ? e.message : String(e)
+  },
+)
 onActivated(() => {
   active = true
   serial++
-  void refresh()
-  timer = window.setInterval(() => {
-    now.value = Date.now() / 1000
-    void refresh()
-  }, 5000)
+  polling.start(true)
 })
 function stop() {
   active = false
   serial++
-  clearInterval(timer)
+  eventsSerial++
+  polling.stop()
 }
 onDeactivated(stop)
 onUnmounted(stop)
@@ -583,11 +592,5 @@ td {
 .filters {
   justify-content: flex-start;
   margin: 0.8rem 0;
-}
-@media (max-width: 900px) {
-  .readiness-grid,
-  .metric-grid {
-    grid-template-columns: 1fr;
-  }
 }
 </style>

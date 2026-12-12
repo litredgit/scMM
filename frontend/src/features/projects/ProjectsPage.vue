@@ -221,7 +221,7 @@ function date(value: string) {
 <style scoped>
 .project-start > .create-project {
   display: grid;
-  grid-template-columns: minmax(150px, 220px) minmax(180px, 380px) minmax(120px, 160px) max-content;
+  grid-template-columns: minmax(150px, 220px) minmax(240px, 1fr) minmax(140px, 200px) max-content;
   gap: 16px;
   align-items: end;
 }
@@ -304,22 +304,5 @@ function date(value: string) {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-}
-@media (max-width: 1100px) {
-  .project-start > .create-project {
-    grid-template-columns: minmax(0, 1fr) max-content;
-  }
-  .project-create-heading {
-    grid-column: 1 / -1;
-  }
-}
-@media (max-width: 480px) {
-  .project-start > .create-project {
-    grid-template-columns: 1fr;
-    gap: 0.75rem;
-  }
-  .create-project button {
-    width: 100%;
-  }
 }
 </style>

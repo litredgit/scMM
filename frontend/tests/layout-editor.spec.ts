@@ -87,4 +87,27 @@ test('preview parameters preserve precision and extraction rows allow batch edit
   await page.getByRole('button', { name: '逐样本编辑', exact: true }).click()
   await page.getByRole('button', { name: '应用全部样本参数', exact: true }).click()
   await expect(page.getByRole('alert')).toHaveCount(0)
+
+  await cell.fill('234567.891')
+  await cell.blur()
+  await expect(page.getByText('1 个样本的参数待应用')).toBeVisible()
+  await navigate(page, '/raw')
+  await page.getByRole('button', { name: '展开全部参数', exact: true }).click()
+  await page.getByRole('tab', { name: '合谱与对齐', exact: true }).click()
+  const resolution = page.getByLabel('resolution', { exact: true })
+  const updatedResolution = Number(await resolution.inputValue()) + 3000
+  await resolution.fill(String(updatedResolution))
+  await page.getByRole('button', { name: '应用参数', exact: true }).click()
+  await expect(page.getByText('提取参数已应用；旧提取结果不会自动更新。')).toBeVisible()
+  await navigate(page, '/extraction')
+  const saved = page.waitForResponse((r) => r.url().endsWith('/parameters/rows'))
+  await page.getByRole('button', { name: '应用当前样本参数', exact: true }).click()
+  const response = await saved
+  expect(response.ok()).toBe(true)
+  const manifest = (await response.json()).project.manifest
+  expect(manifest.parameters.resolution).toBe(updatedResolution)
+  expect(manifest.samples[0].parameters).toMatchObject({
+    resolution: updatedResolution,
+    cell_min_signal: 234567.891,
+  })
 })

@@ -87,13 +87,26 @@ class RawWorkflow:
 
         return self.mutate(identity, revision, action)
 
-    def edit_parameter_rows(self, identity, revision, edits):
+    def edit_parameter_rows(self, identity, revision, edits, *, expected=None):
         def action(workspace):
             project = workspace.require_project()
-            validated = [
-                (self.sample(project, key), validated_parameters(value, self.plugins))
-                for key, value in edits.items()
-            ]
+            if expected is not None and expected.keys() != edits.keys():
+                raise ValueError("逐样本参数的预检来源与修改项不一致。")
+            validated = []
+            for key, changes in edits.items():
+                sample = self.sample(project, key)
+                if expected is not None:
+                    baseline = expected[key]
+                    if not changes or baseline.keys() != changes.keys():
+                        raise ValueError("逐样本参数的预检来源与修改项不一致。")
+                    current = json.loads(json.dumps(sample_parameters(project, sample)))
+                    for field, value in changes.items():
+                        if field in current and current[field] not in (baseline[field], value):
+                            raise ValueError(
+                                f"{sample['name']} 的 {field} 已变更，请重新预检后再编辑。"
+                            )
+                    changes = {**current, **changes}
+                validated.append((sample, validated_parameters(changes, self.plugins)))
             for _, values in validated:
                 if values.pop("method_plugins", {}) != project.manifest["parameters"].get(
                     "method_plugins", {}
@@ -104,11 +117,15 @@ class RawWorkflow:
 
                 first = validated[0][1]
                 if all(
-                    all(values[key] == first[key] for key in SHARED_FIELDS)
-                    for _, values in validated
+                    all(
+                        values[field] == first[field]
+                        and (expected is None or field in edits[sample["id"]])
+                        for field in SHARED_FIELDS
+                    )
+                    for sample, values in validated
                 ):
                     base = sample_parameters(project, None)
-                    base.update({key: deepcopy(first[key]) for key in SHARED_FIELDS})
+                    base.update({field: deepcopy(first[field]) for field in SHARED_FIELDS})
                     project.manifest.update(
                         parameters=validated_parameters(base, self.plugins), manual_parameters=True
                     )

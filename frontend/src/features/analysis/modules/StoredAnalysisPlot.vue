@@ -1,9 +1,8 @@
 <script setup lang="ts">
 import CalculationPanel from '../components/CalculationPanel.vue'
-import { computed, ref, watch, shallowRef } from 'vue'
-import { useAnalysisContext } from '../composables/useAnalysisContext'
+import { computed } from 'vue'
 import PlotView from '../../../components/PlotView.vue'
-import type { Figure } from '../../../api/types'
+import { useStoredPlot } from '../composables/useStoredPlot'
 const props = withDefaults(
   defineProps<{
     kind: string
@@ -13,26 +12,7 @@ const props = withDefaults(
   }>(),
   { ready: true },
 )
-const { store, info, refreshAnalysis } = useAnalysisContext()
-const figure = shallowRef<Figure>()
-const reloaded = ref(false)
-let generation = 0
-const identity = () =>
-  JSON.stringify([store.current?.workspace_id, store.project?.path, store.project?.dataset?.id])
-watch(identity, () => {
-  generation++
-  figure.value = undefined
-})
-watch(
-  () => info.value?.figures,
-  (value) => {
-    if (value && !value.includes(props.kind)) figure.value = undefined
-  },
-)
-const metadata = computed(
-  () =>
-    (figure.value?.layout.meta ?? {}) as { notes?: string[]; parameters?: Record<string, unknown> },
-)
+const { store, info, figure, reloaded, metadata, draw: runDraw } = useStoredPlot(() => props.kind)
 const edited = computed(() => {
   const saved = metadata.value.parameters
   return (
@@ -42,20 +22,7 @@ const edited = computed(() => {
     )
   )
 })
-async function draw(saved = false) {
-  const target = identity(),
-    token = ++generation
-  await store.analysisTransaction(async (api) => {
-    const value = saved
-      ? await api.read<Figure>(`/analysis/figures/${props.kind}`)
-      : await api.command<Figure>('/analysis/plot', { kind: props.kind, options: props.options })
-    if (value && target === identity() && token === generation && api.isCurrent?.() !== false) {
-      figure.value = value
-      reloaded.value = saved
-      await refreshAnalysis(api)
-    }
-  })
-}
+const draw = (saved = false) => runDraw(props.options, saved)
 </script>
 <template>
   <div class="card analysis-module-split">

@@ -255,7 +255,9 @@ onBeforeUnmount(stopReading)
   height: auto;
 }
 .docs-content :deep(table) {
-  width: 100%;
+  display: block;
+  overflow-x: auto;
+  max-width: 100%;
   border-collapse: collapse;
   margin: 12px 0;
 }

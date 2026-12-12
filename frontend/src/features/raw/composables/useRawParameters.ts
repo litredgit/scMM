@@ -1,9 +1,19 @@
-import { ref, computed, watch, onMounted, onDeactivated, nextTick, type Ref } from 'vue'
+import {
+  ref,
+  computed,
+  watch,
+  onMounted,
+  onDeactivated,
+  onUnmounted,
+  nextTick,
+  type Ref,
+} from 'vue'
 import { useWorkspace } from '../../../stores/workspace'
 import { request } from '../../../api/client'
 import type { AnalysisTransport } from '../../analysis/types'
 import { useReadScope } from '../../../api/readScope'
 import { saveBlob } from '../../../api/workspaceDownload'
+import { normalizeExtractionParams } from '../extractionParameters'
 
 type Binding = {
   reset(): void
@@ -126,15 +136,11 @@ export function useRawParameters(sample: Ref<string>) {
     )
   }
   function valueParams() {
-    const result = { ...parameters.value }
-    result.reference_mz =
-      typeof result.reference_mz === 'string'
-        ? String(result.reference_mz)
-            .split(/[,，\s]+/)
-            .filter(Boolean)
-            .map(Number)
-        : result.reference_mz
-    return result
+    try {
+      return normalizeExtractionParams(parameters.value)
+    } catch {
+      return { ...parameters.value }
+    }
   }
   function exportParameters() {
     saveBlob(
@@ -242,11 +248,18 @@ export function useRawParameters(sample: Ref<string>) {
     await readParameters(api)
   }
   async function apply() {
+    let normalized: Record<string, unknown>
+    try {
+      normalized = normalizeExtractionParams(parameters.value)
+    } catch (cause) {
+      store.error = cause instanceof Error ? cause.message : String(cause)
+      return
+    }
     await store.analysisTransaction(async (api) => {
       await api.mutate(
         '/parameters',
         {
-          parameters: valueParams(),
+          parameters: normalized,
           sample_id: applicationScope.value === 'sample' ? sample.value : null,
           strategy: strategy.value,
           merge_ppm: mergePpm.value,
@@ -261,6 +274,8 @@ export function useRawParameters(sample: Ref<string>) {
         )
         if (current) {
           effectiveParameters.value = current
+          const hasOverride = !!samples.value.find((s) => s.id === sample.value)?.parameters
+          if (applicationScope.value === 'sample' || !hasOverride) assignParams(current)
           parameterLoaded = true
         }
         edited()
@@ -314,6 +329,9 @@ export function useRawParameters(sample: Ref<string>) {
   onDeactivated(() => {
     preferencesLoading.value = false
   })
+  onUnmounted(() => {
+    delete store.drafts['提取参数']
+  })
   watch(
     () => store.busy,
     (busy) => {
@@ -337,23 +355,36 @@ export function useRawParameters(sample: Ref<string>) {
   }
   function connect(value: Binding) {
     binding = value
+    let lastProject = ''
     watch(
-      () => store.project?.path,
-      () => {
-        expanded.value = false
-        parameterCategory.value = 'reference'
-        sample.value = samples.value[0]?.id ?? ''
-        strategy.value = store.project?.manifest.feature_strategy ?? 'shared'
-        mergePpm.value = Number(store.project?.manifest.feature_merge_ppm ?? 10)
-        autoRanges.value = Boolean(store.project?.manifest.auto_ranges ?? true)
-        preset.value = String(
-          store.project?.manifest.cell_type ?? preferences.value?.selected ?? '',
-        )
-        void loadParameters()
+      [() => store.project?.path, sample],
+      ([projectPath, currentSample], prev) => {
+        const projectChanged = projectPath !== lastProject
+        if (projectChanged) {
+          lastProject = projectPath ?? ''
+          expanded.value = false
+          parameterCategory.value = 'reference'
+          strategy.value = store.project?.manifest.feature_strategy ?? 'shared'
+          mergePpm.value = Number(store.project?.manifest.feature_merge_ppm ?? 10)
+          autoRanges.value = Boolean(store.project?.manifest.auto_ranges ?? true)
+          preset.value = String(
+            store.project?.manifest.cell_type ?? preferences.value?.selected ?? '',
+          )
+          const nextSample = samples.value[0]?.id ?? ''
+          if (currentSample !== nextSample) {
+            sample.value = nextSample
+            return
+          }
+        }
+        if (projectChanged || currentSample !== prev?.[1]) {
+          const item = samples.value.find((s) => s.id === sample.value)
+          applicationScope.value = item?.parameters ? 'sample' : 'project'
+          parameters.value = {}
+          void loadParameters()
+        }
       },
       { immediate: true },
     )
-    watch(sample, () => void loadParameters())
   }
 
   return {

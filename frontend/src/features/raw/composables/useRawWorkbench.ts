@@ -25,7 +25,6 @@ export function useRawWorkbench() {
       spectra.plots.value = otherPlots
     },
     collected(value) {
-      form.assignParams(value.parameters)
       spectra.plots.value = { ...spectra.plots.value, cells: value }
       spectra.kind.value = 'cells'
     },

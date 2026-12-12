@@ -30,9 +30,9 @@ const { network, legend, store, info, tab, figures, has, execute, loadWithPlot }
             v-model="network.method"
             :disabled="store.busy"
           >
-            <option>pearson</option>
-            <option>spearman</option>
-            <option>kendall</option>
+            <option value="pearson">Pearson 相关</option>
+            <option value="spearman">Spearman 秩相关</option>
+            <option value="kendall">Kendall τ 相关</option>
           </select></label
         ><label
           ><FieldLabel name="network_threshold" /><input

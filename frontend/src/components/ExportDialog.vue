@@ -58,6 +58,9 @@ defineExpose({
   margin: 0;
 }
 .export-body {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
   overflow: auto;
   padding: 12px 16px;
 }

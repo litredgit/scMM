@@ -111,9 +111,4 @@ watch(
   color: var(--muted);
   font-size: 13px;
 }
-@media (max-width: 600px) {
-  .calculation-heading {
-    justify-content: flex-start;
-  }
-}
 </style>

@@ -223,6 +223,7 @@ class LipidQuery(LipidActivate):
     filters: LipidFilters = Field(default_factory=LipidFilters)
     feature_id: str = ""
     offset: int = Field(default=0, ge=0)
+    feature_offset: int = Field(default=0, ge=0)
     relation_offset: int = Field(default=0, ge=0)
     limit: int = Field(default=100, ge=1, le=500)
 

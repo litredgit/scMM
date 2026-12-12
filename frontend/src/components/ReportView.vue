@@ -55,9 +55,4 @@ dd {
 dt {
   font-weight: 600;
 }
-@media (max-width: 600px) {
-  .report-fields > div {
-    grid-template-columns: 1fr;
-  }
-}
 </style>

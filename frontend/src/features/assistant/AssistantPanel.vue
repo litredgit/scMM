@@ -235,6 +235,7 @@ const questions = [
 }
 .ai-body {
   position: fixed;
+  z-index: var(--z-drawer);
   top: calc(var(--topbar-height) + 9px);
   right: 18px;
   bottom: 18px;
@@ -249,12 +250,7 @@ const questions = [
   border: 1px solid var(--border);
   border-radius: var(--radius);
   box-shadow: var(--shadow-raised);
-  font-size: 0.88rem;
-}
-@media (max-width: 760px) {
-  .ai-body {
-    top: 132px;
-  }
+  font-size: var(--text-body);
 }
 .ai-heading {
   flex: none;

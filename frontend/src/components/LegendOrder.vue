@@ -25,7 +25,6 @@ function drop(index: number) {
       >
         <span>{{ legendLabel(item) }}</span>
         <button
-          class="secondary"
           :aria-label="`上移图例 ${legendLabel(item)}`"
           :disabled="disabled || i === 0"
           @click="emit('move', i, i - 1)"
@@ -33,7 +32,6 @@ function drop(index: number) {
           ↑
         </button>
         <button
-          class="secondary"
           :aria-label="`下移图例 ${legendLabel(item)}`"
           :disabled="disabled || i === items.length - 1"
           @click="emit('move', i, i + 1)"

@@ -8,9 +8,11 @@ const bubble = ref<HTMLElement>()
 let hideTimer: ReturnType<typeof setTimeout> | undefined
 let clicked = false
 const location = ref({ left: '0px', top: '0px', maxWidth: '360px' })
+const teleportTarget = ref<string | Element>('body')
 function show() {
   clearTimeout(hideTimer)
   if (!props.text || !anchor.value) return
+  teleportTarget.value = anchor.value.closest('dialog') ?? 'body'
   const box = anchor.value.getBoundingClientRect()
   const width = Math.min(380, window.innerWidth - 24)
   location.value = {
@@ -67,7 +69,7 @@ onDeactivated(hide)
     >
       <span aria-hidden="true">?</span>
     </button>
-    <Teleport to="body"
+    <Teleport :to="teleportTarget"
       ><div
         v-if="visible"
         ref="bubble"

@@ -63,7 +63,12 @@ const shown = computed(() => {
       >
         上一页
       </button>
-      <span>{{ offset + 1 }}–{{ offset + table.rows.length }} / {{ table.total }}</span>
+      <span>
+        {{ offset + 1 }}–{{ offset + table.rows.length }} / {{ table.total }}
+        <template v-if="shown && shown.rows.length !== table.rows.length">
+          （当前页过滤显示 {{ shown.rows.length }} 行）
+        </template>
+      </span>
       <button
         class="preview"
         :disabled="store.busy || offset + 200 >= table.total"

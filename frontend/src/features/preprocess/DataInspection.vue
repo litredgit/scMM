@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { computed, onUnmounted, ref, watch } from 'vue'
 import { useWorkspace } from '../../stores/workspace'
 import { useReadScope } from '../../api/readScope'
 import SelectionLabels from './SelectionLabels.vue'
@@ -27,6 +27,15 @@ watch(nameFilter, () => {
   void refresh()
 })
 const featureDrafts = ref<Record<string, string>>({})
+function updateFeatureDraft(id: string, value: string, original: string) {
+  if (value === original) {
+    const next = { ...featureDrafts.value }
+    delete next[id]
+    featureDrafts.value = next
+  } else {
+    featureDrafts.value = { ...featureDrafts.value, [id]: value }
+  }
+}
 watch(
   () => Object.keys(featureDrafts.value).length,
   (count) => {
@@ -57,7 +66,29 @@ const rows = ref<
     unresolved: string[]
   }[]
 >([])
-const reads = useReadScope(() => [store.current?.workspace_id, store.current?.revision])
+const reads = useReadScope(
+  () => [store.current?.workspace_id, store.current?.revision],
+  () => void refresh(),
+)
+const sampleEdited = computed(() => {
+  const saved = new Map(store.project?.manifest.samples.map((sample) => [sample.id, sample]))
+  return rows.value.some((row) => {
+    const previous = saved.get(row.id)
+    return (
+      previous &&
+      (['name', 'group', 'subject', 'batch'] as const).some(
+        (key) => row[key] !== (previous[key] ?? ''),
+      )
+    )
+  })
+})
+watch(sampleEdited, (dirty) => {
+  store.drafts['样本信息'] = dirty
+})
+onUnmounted(() => {
+  delete store.drafts['特征显示名称']
+  delete store.drafts['样本信息']
+})
 async function refresh() {
   const accept = reads.begin()
   if (!store.project?.dataset) {
@@ -125,7 +156,6 @@ async function saveFeatures() {
     transpose: false,
   })
   if (applied) featureDrafts.value = {}
-  await refresh()
 }
 function searchFeatures() {
   featureOffset.value = 0
@@ -146,6 +176,7 @@ async function save() {
     return changes.length ? [{ id: row.id, ...Object.fromEntries(changes) }] : []
   })
   if (samples.length) await store.mutate('/samples', { samples }, 'PATCH', '元数据已应用。')
+  else store.notice = '样本元数据无修改。'
 }
 </script>
 <template>
@@ -255,7 +286,13 @@ async function save() {
                   <td>
                     <input
                       :value="featureDrafts[row.id] ?? row.name"
-                      @input="featureDrafts[row.id] = ($event.target as HTMLInputElement).value"
+                      @input="
+                        updateFeatureDraft(
+                          row.id,
+                          ($event.target as HTMLInputElement).value,
+                          row.name,
+                        )
+                      "
                       maxlength="200"
                       :aria-label="`特征名称 ${row.id}`"
                       :disabled="store.busy"

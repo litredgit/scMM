@@ -23,7 +23,11 @@ export function useCellPreview(options: Options) {
     jobNote = ref(''),
     cellCount = ref<number>()
   let editGeneration = 0,
-    jobGeneration = 0
+    jobGeneration = 0,
+    jobScope = ''
+  function scopeKey() {
+    return JSON.stringify([store.current?.workspace_id, store.project?.path, options.sample.value])
+  }
   function edited() {
     editGeneration++
     options.invalidate()
@@ -38,14 +42,16 @@ export function useCellPreview(options: Options) {
   }
   async function startPreview() {
     const startedAt = editGeneration
+    const startedScope = scopeKey()
     const value = await store.command<Job>('/raw/preview', {
       sample_id: options.sample.value,
       parameters: options.parameters?.(),
       ...options.preparation?.(),
     })
-    if (value) {
+    if (value && scopeKey() === startedScope) {
       job.value = value
       jobGeneration = startedAt
+      jobScope = startedScope
       jobNote.value = '正在预览细胞'
     }
   }
@@ -72,8 +78,12 @@ export function useCellPreview(options: Options) {
       return
     }
     if (store.busy) return
-    if (jobGeneration !== editGeneration || status.revision !== store.current?.revision) {
-      jobNote.value = '样本或参数已改变，旧预览未应用，请重新预览。'
+    if (
+      jobGeneration !== editGeneration ||
+      jobScope !== scopeKey() ||
+      status.revision !== store.current?.revision
+    ) {
+      jobNote.value = '样本、参数或工作区已改变，旧预览未应用，请重新预览。'
       job.value = undefined
       return
     }
@@ -84,11 +94,15 @@ export function useCellPreview(options: Options) {
       cell_count: number
       reused: boolean
     }>('/raw/preview/collect', { job_id: status.id })
+    if (job.value?.id !== id) return
     job.value = undefined
-    if (value && isCurrent() && jobGeneration === editGeneration) {
+    if (!isCurrent() || jobGeneration !== editGeneration || jobScope !== scopeKey()) return
+    if (value) {
       options.collected(value)
       cellCount.value = value.cell_count
       jobNote.value = `预览完成，${value.cell_count} 个细胞${value.reused ? '，已复用有效缓存' : ''}`
+    } else {
+      jobNote.value = '未能收集细胞预览，请重新预览。'
     }
   }
 

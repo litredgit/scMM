@@ -527,21 +527,8 @@ watch(exportChoices, (choices) => {
 .import-preview pre {
   max-width: 100%;
   overflow: auto;
-  font-size: 0.8rem;
+  font-size: var(--text-small);
   background: white;
   padding: 0.65rem;
-}
-@media (max-width: 560px) {
-  .module-export,
-  .module-export label,
-  .module-export select,
-  .module-export button {
-    width: 100%;
-    max-width: none;
-  }
-  .module-export label {
-    flex-direction: column;
-    align-items: start;
-  }
 }
 </style>

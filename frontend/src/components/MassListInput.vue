@@ -8,8 +8,9 @@ function render() {
   if (!element.value || editing) return
   const raw = String(props.modelValue ?? '')
   element.value.value = raw
-    .split(',')
-    .map((part) => (part.trim() && Number.isFinite(Number(part)) ? Number(part).toFixed(4) : part))
+    .split(/[,，\s]+/)
+    .filter(Boolean)
+    .map((part) => (Number.isFinite(Number(part)) ? Number(part).toFixed(4) : part))
     .join(', ')
 }
 function focus() {

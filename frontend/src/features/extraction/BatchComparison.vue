@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, ref, shallowRef, watch } from 'vue'
 import { useWorkspace } from '../../stores/workspace'
 import { useWorkspaceReads } from '../../api/workspaceReads'
 import { useViewState } from '../../api/viewState'
@@ -17,8 +17,8 @@ const a = ref(''),
 const differencesOnly = ref(true),
   linked = ref(true)
 const linkedViewport = ref<Record<string, unknown>>({})
-const signalA = ref<Figure>(),
-  signalB = ref<Figure>()
+const signalA = shallowRef<Figure>(),
+  signalB = shallowRef<Figure>()
 type Comparison = {
   batch_A: string
   batch_B: string
@@ -40,7 +40,7 @@ type Comparison = {
   warnings: string[]
   export_tables: Record<string, string>
 }
-const result = ref<Comparison>()
+const result = shallowRef<Comparison>()
 const reads = useWorkspaceReads(() => [
   store.current?.workspace_id,
   store.project?.path,
@@ -245,12 +245,14 @@ useViewState('batch-comparison', { a, b, differencesOnly, linked })
       >
       <DataTableView :table="parameterTable" />
       <h3>逐样本 QC</h3>
-      <PlotView
-        v-for="(figure, i) in result.figures"
-        :key="i"
-        :figure="figure"
-        :name="`batch-comparison-qc-${i}`"
-      />
+      <div v-if="result.figures.length" class="qc-figures">
+        <PlotView
+          v-for="(figure, i) in result.figures"
+          :key="i"
+          :figure="figure"
+          :name="`batch-comparison-qc-${i}`"
+        />
+      </div>
       <h3>同一样本信号</h3>
       <div class="actions">
         <label
@@ -304,3 +306,10 @@ useViewState('batch-comparison', { a, b, differencesOnly, linked })
     </template>
   </details>
 </template>
+<style scoped>
+.qc-figures {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+</style>

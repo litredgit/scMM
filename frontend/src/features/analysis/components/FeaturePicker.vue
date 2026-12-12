@@ -55,15 +55,25 @@ async function load() {
     if (accept()) loading.value = false
   }
 }
+let resettingOffset = false
 watch(
   [query, sort, descending, context],
   () => {
-    offset.value = 0
+    if (offset.value !== 0) {
+      resettingOffset = true
+      offset.value = 0
+    }
     void load()
   },
   { immediate: true },
 )
-watch(offset, () => void load())
+watch(offset, () => {
+  if (resettingOffset) {
+    resettingOffset = false
+    return
+  }
+  void load()
+})
 watch(context, () => {
   labels.value = {}
   rows.value = []

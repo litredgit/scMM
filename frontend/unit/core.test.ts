@@ -6,11 +6,13 @@ import {
   isChromatogram,
   isMassSpectrum,
   spectrumPresentation,
+  spectrumVector,
 } from '../src/components/spectrumPresentation'
 import { guideForPage } from '../src/features/documentation/documentation'
 import { BEFORE_MAINTENANCE } from '../src/api/maintenance'
 import { useReadScope } from '../src/api/readScope'
 import { mergeRelayout } from '../src/components/plotViewport'
+import { normalizeExtractionParams, parseMassList } from '../src/features/raw/extractionParameters'
 import type { Figure } from '../src/api/types'
 
 vi.hoisted(() => vi.stubGlobal('window', new EventTarget()))
@@ -372,5 +374,66 @@ describe('view draft lifecycle', () => {
     expect(incoming.field.value).toEqual('new edit')
     incoming.unmount()
     clearPendingViews()
+  })
+
+  it('normalizes reference_mz mass lists and invalidates in-flight serial polls on refresh', async () => {
+    expect(parseMassList('150.1234， 200.5\n300')).toEqual([150.1234, 200.5, 300])
+    expect(normalizeExtractionParams({ reference_mz: '150, 250', cell_snr: 3 })).toEqual({
+      reference_mz: [150, 250],
+      cell_snr: 3,
+    })
+    expect(() => parseMassList('150, bad')).toThrow(/参考离子 m\/z 无效/)
+
+    vi.useFakeTimers()
+    let releaseFirst!: () => void
+    let calls = 0
+    const published: number[] = []
+    const polling = serialPolling(
+      async (isCurrent) => {
+        const idx = ++calls
+        if (idx === 1) {
+          await new Promise<void>((resolve) => {
+            releaseFirst = resolve
+          })
+        }
+        if (isCurrent()) published.push(idx)
+      },
+      100,
+      vi.fn(),
+    )
+    polling.start(true)
+    await Promise.resolve()
+    const rerunPromise = polling.refresh()
+    releaseFirst()
+    await rerunPromise
+    await Promise.resolve()
+    polling.stop()
+    expect(published).toEqual([2])
+  })
+
+  it('caches decoded vectors, respects decimals, and adapts zoomed peak labels over visible traces', () => {
+    const encoded = {
+      dtype: 'f8',
+      bdata: btoa(String.fromCharCode(...new Uint8Array(new Float64Array([100, 101]).buffer))),
+    }
+    expect(spectrumVector(encoded)).toBe(spectrumVector(encoded))
+
+    const styled = spectrumPresentation(
+      {
+        layout: { xaxis: { title: 'm/z' } },
+        data: [
+          { x: [100, 101, 102, 200, 201, 202], y: [0, 1e6, 0, 0, 500, 0], mode: 'lines' },
+          { x: [100, 101, 102], y: [0, 9e9, 0], mode: 'lines', visible: 'legendonly' },
+        ],
+      },
+      { relative: true, labels: true, decimals: 2, threshold: 1, interaction: 'zoom' },
+      900,
+      460,
+      'right',
+      { 'xaxis.range': [199, 203] },
+    )
+    const texts = (styled.layout.annotations as { text?: string }[]).map((a) => a.text)
+    expect(texts).toContain('NL: 1.00E6')
+    expect(texts).toContain('201.00')
   })
 })

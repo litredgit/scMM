@@ -112,9 +112,9 @@ const { reduction, usePca, store, info, tab, figures, reduce, reductionConflict 
               v-model="reduction.metric"
               :disabled="store.busy"
             >
-              <option>euclidean</option>
-              <option>manhattan</option>
-              <option>cosine</option>
+              <option value="euclidean">欧氏距离</option>
+              <option value="manhattan">曼哈顿距离</option>
+              <option value="cosine">余弦距离</option>
             </select></label
           ><template v-if="reduction.method === 'tsne'"
             ><label

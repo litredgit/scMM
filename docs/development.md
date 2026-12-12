@@ -302,6 +302,10 @@ HTTP `/presence/register` 与 `/presence/heartbeat` 为登录页提供受限租�
 
 RawPage 在状态读取及开始收集前核对页面代次；`store.read()` 可传入只读接收条件，与工作区/修订检查同时约束成功和错误。ExtractionPage 停用后不更新局部批次、选中项或任务文案；侧栏仍可通过工作区共享读取更新全局批次。工作区心跳也串行，并绑定启动时工作区及代次，过期 workspace_missing 不能清空后来工作区。原始预览/提取已有任务服务和科学参数不变；操作结果区分、完整冲突矩阵和其他异步读取仍按 M1 后续范围审计。
 
+逐样本参数页提交编辑字段与其预检值。服务在同一工作区事务中合并生效参数并验证所有候选行。
+批次页空闲时仍可主动刷新。文件浏览器恢复页面时续读切页时中止的目录请求。
+离子任务状态随 worker 进度变化，离子目录读取只合并在途请求。时间结果的列表在分析操作结束后按数据修订刷新。
+
 ### 操作返回值与完整互斥链
 
 `frontend/src/api/operation.ts` 定义 `OperationOutcome`（succeeded/value、failed/error、skipped/busy、stale）、阶段及中文操作标签。`store.run()` 返回明确结果，void 成功也有 succeeded；忙时只返回 skipped，不改原操作的阶段或反馈。操作绑定递增代次及登录版本，`reset()` 使旧 scope 失效，旧 finally 不得释放新操作的保护；阶段更新只接受仍有效的 scope。反馈保存于前端，不进入科学项目格式。

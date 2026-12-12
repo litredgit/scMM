@@ -227,6 +227,43 @@ test('failed clearing of a sample exception keeps the raw plot and unsaved param
   await expect(page.locator('.js-plotly-plot')).toBeVisible()
 })
 
+test('saving during a cell preview releases the stale job for a new preview', async ({ page }) => {
+  await create(page, '细胞预览修订冲突')
+  await page.getByRole('button', { name: '＋ 添加原始文件' }).click()
+  await page.getByRole('button', { name: /extract.mzML/ }).click()
+  await page.getByRole('button', { name: '添加 1 个文件', exact: true }).click()
+  await navigate(page, '/raw')
+  await page.getByRole('button', { name: '打开原始文件', exact: true }).click()
+  const preview = page.getByRole('button', { name: '预览细胞窗口', exact: true })
+  let revision = 0
+  let ready = false
+  let collects = 0
+  page.on('request', (request) => {
+    if (request.url().endsWith('/raw/preview/collect')) collects++
+  })
+  await page.route('**/workspace/raw/preview', async (route) => {
+    const status = { id: 'stale-revision', revision, message: '合成预览' }
+    if (route.request().method() === 'GET') {
+      await route.fulfill({ json: { ...status, status: ready ? 'ready' : 'running' } })
+      return
+    }
+    const response = await page.request.get('/api/v1/workspace', {
+      headers: route.request().headers(),
+    })
+    const workspace = await response.json()
+    revision = workspace.revision
+    await route.fulfill({ json: { workspace, value: { ...status, revision, status: 'running' } } })
+  })
+  await preview.click()
+  await expect(preview).toBeDisabled()
+  await page.getByRole('button', { name: '保存项目', exact: true }).click()
+  await expect(page.locator('.save-state').filter({ hasText: /^已保存$/ })).toBeVisible()
+  ready = true
+  await expect(preview).toBeEnabled()
+  await expect(page.getByText(/旧预览未应用，请重新预览/)).toBeVisible()
+  expect(collects).toBe(0)
+})
+
 test('changing the raw sample clears counts and messages belonging to the previous preview', async ({
   page,
 }) => {

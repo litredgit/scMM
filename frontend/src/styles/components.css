@@ -28,7 +28,7 @@ button.help-trigger {
   border-radius: 50%;
   background: #fff;
   color: #4e607a;
-  font-size: 14px;
+  font-size: var(--text-small);
   line-height: 1;
   cursor: help;
 }
@@ -38,14 +38,14 @@ button.help-trigger:hover {
 }
 .help-popover {
   position: fixed;
-  z-index: 10000;
-  padding: 14px 16px;
-  border-radius: 3px;
+  z-index: var(--z-tooltip);
+  padding: 12px 14px;
+  border-radius: var(--control-radius);
   background: #21304a;
   color: #fff;
-  font-size: 14px;
+  font-size: var(--text-body);
   font-weight: 400;
-  line-height: 1.7;
+  line-height: 1.65;
   white-space: pre-line;
   overflow-wrap: anywhere;
   box-shadow: 0 6px 24px #21304a33;
@@ -54,14 +54,16 @@ button.help-trigger:hover {
 }
 button.save,
 .button.save,
-button.download {
+button.download,
+.button.download {
   color: #176647;
   background: #e8f5ee;
   border-color: #a8d4be;
 }
 button.save:hover:not(:disabled),
 .button.save:hover,
-button.download:hover:not(:disabled) {
+button.download:hover:not(:disabled),
+.button.download:hover {
   background: #d6eddf;
   border-color: #35875e;
 }
@@ -87,14 +89,22 @@ button.restore:hover:not(:disabled),
   background: #ffebbd;
   border-color: #bf8731;
 }
-button.danger {
+button.danger,
+.button.danger {
   color: #a62d3e;
   background: #fff0f2;
   border-color: #e9b7c0;
 }
-button.danger:hover:not(:disabled) {
+button.danger:hover:not(:disabled),
+.button.danger:hover {
   background: #fbdde3;
   border-color: #be5466;
+}
+button[aria-pressed='true'] {
+  border-color: var(--border-active-teal);
+  background: var(--surface-active-teal);
+  color: var(--teal);
+  font-weight: 600;
 }
 .method-help {
   background: var(--panel-soft);
@@ -124,10 +134,10 @@ button.danger:hover:not(:disabled) {
   gap: 12px;
 }
 .plot-actions label {
-  font-size: 14px;
+  font-size: var(--text-body);
 }
 .data-table table {
-  font-size: 14px;
+  font-size: var(--text-body);
 }
 .check-list label {
   flex-direction: row;
@@ -194,13 +204,6 @@ button.danger:hover:not(:disabled) {
   gap: 16px;
   margin: 16px 0;
 }
-.parameter-group {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  gap: 12px;
-  max-width: 100%;
-}
 .parameter-field {
   width: var(--field-width, 190px);
   max-width: 100%;
@@ -209,14 +212,6 @@ button.danger:hover:not(:disabled) {
 .parameter-field input:not([type='checkbox']),
 .parameter-field select {
   width: min(100%, var(--input-width, 160px));
-}
-.parameter-group-wide,
-.parameter-group-wide .parameter-field,
-.parameter-group-wide input:not([type='checkbox']) {
-  width: 100%;
-}
-.parameter-group-wide {
-  flex-basis: 100%;
 }
 button.parameter-toggle {
   margin: 2px 0 14px;
@@ -234,23 +229,18 @@ button.parameter-toggle {
 .parameter-categories button {
   min-height: 36px;
   padding: 6px 10px;
-  font-size: 14px;
+  font-size: var(--text-body);
 }
 .parameter-categories .selected {
   color: var(--blue);
   border-color: var(--blue);
-  background: #eff6ff;
+  background: var(--surface-active-blue);
 }
 .parameter-advanced [role='tabpanel'] {
   padding-top: 4px;
 }
 .raw-parameter-panel .actions {
   gap: 10px;
-}
-@media (max-width: 1380px) {
-  .raw-workflow {
-    grid-template-columns: 1fr;
-  }
 }
 
 /* Shared workflow layout: readable groups, local table scrolling, compact chart tools. */
@@ -316,24 +306,4 @@ button.parameter-toggle {
 }
 .table-sorting {
   max-width: 620px;
-}
-.batch-progress {
-  padding: 16px;
-  background: var(--panel-soft);
-  border: 1px solid var(--border);
-  border-radius: 3px;
-  margin: 16px 0;
-}
-.batch-progress .metric-strip {
-  background: white;
-  margin-bottom: 16px;
-}
-progress {
-  width: 100%;
-  height: 12px;
-  accent-color: var(--blue);
-}
-.analysis-navigation {
-  position: sticky;
-  top: 18px;
 }

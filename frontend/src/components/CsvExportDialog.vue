@@ -289,9 +289,11 @@ function updateLabel(id: string, value: string) {
   width: 66px;
 }
 .csv-preview-table {
-  max-height: 565px;
+  flex: 1 1 auto;
+  min-height: 200px;
+  max-height: 55vh;
   overflow: auto;
-  border: 1px solid #dbe4ed;
+  border: 1px solid var(--border);
 }
 .csv-preview-table table {
   width: max-content;
@@ -300,6 +302,8 @@ function updateLabel(id: string, value: string) {
 .csv-preview-table thead {
   position: sticky;
   top: 0;
+  z-index: var(--z-sticky);
+  background: var(--surface);
 }
 .csv-preview-table td,
 .csv-preview-table th {

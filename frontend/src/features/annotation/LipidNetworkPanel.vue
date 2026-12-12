@@ -427,9 +427,9 @@ function openImage(kind: 'pie' | 'network') {
             name="classification_level"
             text="每个当前筛选特征只计一次；人工选择优先，跨类别候选归多义，未注释单列。"
           /><select v-model="view.classification_level" aria-label="classification_level">
-            <option>CATEGORY</option>
-            <option>MAIN_CLASS</option>
-            <option>SUB_CLASS</option>
+            <option value="CATEGORY">大类（CATEGORY）</option>
+            <option value="MAIN_CLASS">主类（MAIN_CLASS）</option>
+            <option value="SUB_CLASS">子类（SUB_CLASS）</option>
           </select></label
         >
         <label
@@ -494,8 +494,10 @@ function openImage(kind: 'pie' | 'network') {
     </fieldset>
     <template v-if="charts">
       <p>
-        饼图：{{ charts.pie.level }} · {{ charts.pie.denominator }} 个特征 · candidate_mode={{
-          charts.pie.candidate_mode
+        饼图：{{ charts.pie.level }} · {{ charts.pie.denominator }} 个特征 · 候选模式：{{
+          charts.pie.candidate_mode === 'representative_feature'
+            ? '代表性特征'
+            : charts.pie.candidate_mode
         }}
         · 人工优先；使用当前已应用的注释筛选。
       </p>

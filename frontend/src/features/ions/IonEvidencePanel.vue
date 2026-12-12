@@ -84,7 +84,7 @@ async function saveAssertion() {
       </div>
       <p class="muted">由审核人声明，保留标准版本、判据、作用域和证据引用。</p>
       <button
-        class="primary"
+        class="save"
         :disabled="
           store.busy ||
           !target ||
@@ -93,6 +93,16 @@ async function saveAssertion() {
           !criteria.trim() ||
           !scope.trim() ||
           !evidenceIds.length
+        "
+        :title="
+          !target ||
+          !version.trim() ||
+          !level.trim() ||
+          !criteria.trim() ||
+          !scope.trim() ||
+          !evidenceIds.length
+            ? '请填写目标、版本、等级、判据、适用范围并选择至少一条已导入证据'
+            : undefined
         "
         @click="safely(saveAssertion)"
       >

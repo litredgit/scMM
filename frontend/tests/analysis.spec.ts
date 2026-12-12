@@ -845,7 +845,7 @@ test('named trends keep exact features and display scaling independent through r
   await expect(
     page.getByRole('heading', { name: '结果 trend_browser 的生效参数', exact: true }),
   ).toBeVisible()
-  await page.getByText('趋势热图显示设置', { exact: true }).click()
+  await page.getByText('趋势显示设置', { exact: true }).click()
   await page.getByLabel('趋势显示特征数', { exact: true }).fill('2')
   await page.getByLabel('趋势显示行标准分', { exact: true }).uncheck()
   const plotting = page.waitForResponse(

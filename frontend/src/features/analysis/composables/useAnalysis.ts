@@ -203,6 +203,9 @@ export function useAnalysis() {
         ['group', 'sample', 'clusters'].find((k) => observed.value.includes(k)) ??
         observed.value[0] ??
         ''
+    if (!groups.value.includes(diff.group_a)) diff.group_a = groups.value[0] ?? ''
+    if (!groups.value.includes(diff.group_b) || diff.group_a === diff.group_b)
+      diff.group_b = groups.value.find((g) => g !== diff.group_a) ?? groups.value[0] ?? ''
     if (!observed.value.includes(train.label_key)) train.label_key = diff.group_key
     if (!train.group_key || !observed.value.includes(train.group_key))
       train.group_key = observed.value.includes('subject')
@@ -224,7 +227,7 @@ export function useAnalysis() {
     if (!value.embeddings.length) delete figures.value.embedding
     triggerRef(tables)
     triggerRef(figures)
-    await Promise.resolve()
+    await nextTick()
     hydrating = false
     if (!settingsBaseline.value) settingsBaseline.value = settingsSignature()
     void autoDrawEmbedding()
@@ -326,7 +329,9 @@ export function useAnalysis() {
   )
   watch(
     () => JSON.stringify([diff.group_a, diff.group_b]),
-    () => invalidate(['differential']),
+    () => {
+      if (!hydrating) void invalidate(['differential'])
+    },
   )
   watch(
     () => JSON.stringify(network),
@@ -403,6 +408,7 @@ export function useAnalysis() {
       colorSource.value === 'none' ? null : color.value || null,
       colorSettings.value,
       colorLayer.value,
+      plotScope.value,
     ]),
   )
   async function autoDrawEmbedding() {

@@ -30,15 +30,16 @@ export type TimeResultView = {
 }
 
 export function useTimeAnalysis() {
-  const { store, timeAnalysis: form, refreshAnalysis, selectedFeatures } = useAnalysisContext()
+  const { store, tab, timeAnalysis: form, refreshAnalysis, selectedFeatures } = useAnalysisContext()
   const info = ref<TimeInfo>()
   const result = shallowRef<TimeResultView>()
   const figure = shallowRef<Figure>()
   const search = ref('')
   const readError = ref('')
-  let generation = 0
+  let loadedVersion = ''
   const context = () =>
     JSON.stringify([store.current?.workspace_id, store.project?.path, store.project?.dataset?.id])
+  const version = () => `${context()}|${store.project?.dataset?.revision}`
   const infoReads = useReadScope(
     () => [context(), store.project?.dataset?.revision, search.value],
     () => void load(),
@@ -51,13 +52,8 @@ export function useTimeAnalysis() {
   )
   async function load() {
     if (!store.current || !store.project?.dataset) return
-    const version = `${context()}|${store.project.dataset.revision}`
-    const token = ++generation
-    const ticket = infoReads.begin()
-    const accept = () =>
-      ticket() &&
-      token === generation &&
-      version === `${context()}|${store.project?.dataset?.revision}`
+    const target = version()
+    const accept = infoReads.begin()
     if (!accept()) return
     try {
       const value = await request<TimeInfo>(
@@ -66,6 +62,7 @@ export function useTimeAnalysis() {
       )
       if (!accept()) return
       info.value = value
+      loadedVersion = target
       readError.value = ''
       if (!value.results.some((row) => row.key === form.selected_result && row.valid)) {
         result.value = undefined
@@ -78,12 +75,11 @@ export function useTimeAnalysis() {
   watch(
     context,
     () => {
-      generation++
+      loadedVersion = ''
       info.value = undefined
       result.value = undefined
       figure.value = undefined
       readError.value = ''
-      void load()
     },
     { immediate: true },
   )
@@ -92,14 +88,14 @@ export function useTimeAnalysis() {
     () => {
       figure.value = undefined
       result.value = undefined
-      if (!store.busy) void load()
     },
   )
   watch(
-    () => store.busy,
-    (busy) => {
-      if (!busy) void load()
+    [version, tab, () => store.busy],
+    () => {
+      if (tab.value === 'time' && !store.busy && loadedVersion !== version()) void load()
     },
+    { immediate: true },
   )
   watch(
     () => form.selected_result,
@@ -243,6 +239,7 @@ export function useTimeAnalysis() {
           })
       if (value && api.isCurrent?.() !== false && key === form.selected_result) {
         figure.value = value
+        if (!saved && info.value) info.value.saved_plot_key = key
         await refreshAnalysis(api)
       }
     })

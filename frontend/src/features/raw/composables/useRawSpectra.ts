@@ -13,7 +13,7 @@ export function useRawSpectra(options: Options) {
   const store = useWorkspace()
   const opened = ref(''),
     summary = ref<Record<string, unknown>>()
-  let loading = false
+  let plotGeneration = 0
   const kind = ref('tic'),
     ms = ref(1),
     scan = ref(0),
@@ -107,15 +107,15 @@ export function useRawSpectra(options: Options) {
     })
   }
   async function plot(selected = kind.value, api?: AnalysisTransport): Promise<void> {
-    if (!opened.value || loading || (!api && store.busy)) return
+    if (!opened.value || (!api && store.busy)) return
     if (!api) {
       await store.analysisTransaction((transport) => plot(selected, transport))
       return
     }
-    loading = true
+    const token = ++plotGeneration
     const capture = opened.value
     const body = {
-      sample_id: options.sample.value,
+      sample_id: capture,
       kind: selected,
       ms_level: ms.value,
       scan_index: scan.value,
@@ -136,17 +136,13 @@ export function useRawSpectra(options: Options) {
       resolution: Number(options.parameters().resolution),
       points_per_fwhm: Number(options.parameters().resample_points_per_fwhm),
     }
-    try {
-      const data = await api.read<{
-        figure: Figure
-        table: DataTable
-        detail: Record<string, unknown>
-      }>('/raw/plot', body)
-      if (data && api.isCurrent?.() !== false && opened.value === capture)
-        plots.value = { ...plots.value, [selected]: data }
-    } finally {
-      loading = false
-    }
+    const data = await api.read<{
+      figure: Figure
+      table: DataTable
+      detail: Record<string, unknown>
+    }>('/raw/plot', body)
+    if (data && token === plotGeneration && api.isCurrent?.() !== false && opened.value === capture)
+      plots.value = { ...plots.value, [selected]: data }
   }
 
   watch(kind, () => {

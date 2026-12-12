@@ -106,7 +106,7 @@ test('raw plots, spawned cell preview, detached extraction and explicit review',
   await expect(page.getByLabel('scan_index（从 0 开始）', { exact: true })).toHaveValue('20')
   await page.getByRole('button', { name: 'TIC', exact: true }).click()
   await expect(page.locator('.js-plotly-plot')).toBeVisible()
-  await page.getByRole('button', { name: '预览细胞窗口', exact: true }).click()
+  await panel.getByRole('button', { name: '预览细胞窗口', exact: true }).click()
   await expect(page.getByText('检出 0 个细胞；预览不会直接建立当前数据。')).toBeVisible({
     timeout: 30000,
   })
@@ -123,7 +123,7 @@ test('raw plots, spawned cell preview, detached extraction and explicit review',
         .click()
   await page.getByLabel('cell_min_signal', { exact: true }).fill('0')
   await page.getByRole('button', { name: '应用参数', exact: true }).click()
-  await page.getByRole('button', { name: '预览细胞窗口', exact: true }).click()
+  await panel.getByRole('button', { name: '预览细胞窗口', exact: true }).click()
   await expect(page.getByText('检出 2 个细胞；预览不会直接建立当前数据。')).toBeVisible({
     timeout: 30000,
   })
@@ -246,9 +246,12 @@ test('raw plots, spawned cell preview, detached extraction and explicit review',
   await page.getByRole('button', { name: '收起细胞谱', exact: true }).click()
   await expect(page.getByLabel('选择细胞窗口')).toHaveValue('')
   await expect(signalGraph).toBeVisible()
-  await page.getByRole('button', { name: '收起信号', exact: true }).click()
+  await page
+    .locator('.review-signal-panel')
+    .getByRole('button', { name: '收起信号', exact: true })
+    .click()
   await expect(signalGraph).toHaveCount(0)
-  await page.getByRole('button', { name: '查看信号', exact: true }).click()
+  await reviewRow.getByRole('button', { name: '查看信号', exact: true }).click()
   await expect(signalGraph).toBeVisible()
   await page.getByRole('button', { name: '比较所选成功样本的 QC', exact: true }).click()
   await page.getByRole('button', { name: '建立当前数据集', exact: true }).click()
@@ -316,7 +319,9 @@ test('two completed batches compare without replacing data, link signal axes and
   const reviewSample = page.getByRole('checkbox', { name: /^中文样本 ·/ })
   await expect(reviewSample).toBeChecked()
   await reviewSample.uncheck()
+  const refreshed = page.waitForResponse((r) => r.url().endsWith('/extraction/batches'))
   await page.getByRole('button', { name: '刷新批次', exact: true }).click()
+  expect((await refreshed).ok()).toBe(true)
   await expect(reviewSample).not.toBeChecked()
   await expect(page.getByText('矩阵范围', { exact: true })).toHaveCount(0)
   await page.getByRole('button', { name: '下载提取原始矩阵 CSV', exact: true }).click()
@@ -419,4 +424,30 @@ test('stop preparation uses the workspace mutation response', async ({ page }) =
   await page.getByRole('button', { name: '停止合谱', exact: true }).click()
   await expect(page.getByRole('heading', { name: '提取', exact: true })).toBeVisible()
   await expect(page.getByText('已停止', { exact: true })).toBeVisible()
+})
+
+test('file browser resumes an interrupted directory read after navigation', async ({ page }) => {
+  await create(page, '回到文件目录')
+  let release!: () => void
+  const held = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  let reads = 0
+  await page.route('**/storage/entries?*', async (route) => {
+    if (++reads === 1) await held
+    await route.continue()
+  })
+  try {
+    await page.getByRole('button', { name: '＋ 添加原始文件' }).click()
+    await expect.poll(() => reads).toBe(1)
+    await expect(page.getByText('正在读取目录…', { exact: true })).toBeVisible()
+    await navigate(page, '/raw')
+    release()
+    await navigate(page, '/samples')
+    await expect(page.getByRole('button', { name: '打开路径', exact: true })).toBeEnabled()
+    await expect(page.getByRole('button', { name: /^▤ extract[.]mzML/ })).toBeVisible()
+    expect(reads).toBe(2)
+  } finally {
+    release()
+  }
 })

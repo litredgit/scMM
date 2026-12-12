@@ -88,6 +88,11 @@ async function readWindows() {
       input_identity: meta.value.input_identity,
     }),
   )
+  if (value) {
+    recorded.value = value
+    if (props.initialScan !== undefined)
+      selected.value = value.cell_windows?.find((cell) => cell.scan === props.initialScan)
+  }
   if (value) recorded.value = value
 }
 
@@ -214,6 +219,7 @@ const target = computed(() => ({
     </label>
   </div>
   <PlotView
+    :key="name"
     :figure="shown"
     :name="name"
     :linked-viewport="linkedViewport"

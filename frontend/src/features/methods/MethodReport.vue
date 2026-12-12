@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, ref, shallowRef, watch } from 'vue'
 import { useReadScope } from '../../api/readScope'
 import { openWorkspaceCsv } from '../../api/csvExport'
 import { useWorkspace } from '../../stores/workspace'
@@ -9,7 +9,11 @@ import type { DataTable, Figure } from '../../api/types'
 
 const props = defineProps<{ reportId: string }>()
 const store = useWorkspace()
-const report = ref<{ table: DataTable; figure: Figure | null; method: { version: string } }>()
+const report = shallowRef<{
+  table: DataTable
+  figure: Figure | null
+  method: { version: string }
+}>()
 const offset = ref(0)
 const path = computed(() => `/methods/reports/${encodeURIComponent(props.reportId)}`)
 const context = () => [store.current?.workspace_id, store.current?.revision, props.reportId]
@@ -36,9 +40,10 @@ watch(
 function download() {
   const workspace = store.current?.workspace_id
   if (!workspace) return
+  const snapshot = JSON.stringify(context())
   openWorkspaceCsv(`${props.reportId.replace(':', '-')}.csv`, `${path.value}?download=1`, {
     workspace,
-    isCurrent: scope.begin(),
+    isCurrent: () => scope.isActive() && JSON.stringify(context()) === snapshot,
   })
 }
 

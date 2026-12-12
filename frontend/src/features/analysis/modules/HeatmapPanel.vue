@@ -188,10 +188,10 @@ useViewState('heatmap', {
       <h2>特征热图</h2>
       <label
         >聚类连接方法<select v-model="linkageMethod" :disabled="store.busy">
-          <option value="average">Average</option>
-          <option value="complete">Complete</option>
-          <option value="single">Single</option>
-          <option value="ward">Ward</option>
+          <option value="average">平均连接（Average）</option>
+          <option value="complete">完全连接（Complete）</option>
+          <option value="single">单连接（Single）</option>
+          <option value="ward">Ward 最小方差</option>
         </select></label
       >
       <label

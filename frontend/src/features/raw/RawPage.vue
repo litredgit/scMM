@@ -73,6 +73,16 @@ const {
   exportParameters,
   importParameters,
 } = useRawWorkbench()
+const detailLabels: Record<string, string> = {
+  scan_index: '扫描序号',
+  rt_seconds: '保留时间 (s)',
+  ms_level: 'MS 级别',
+  base_peak_mz: '基峰 m/z',
+  base_peak_intensity: '基峰强度',
+  tic: '总离子流',
+  scan_count: '扫描数',
+  cell_count: '细胞数',
+}
 const route = useRoute()
 const signalOnly = ref(false)
 const configInput = ref<HTMLInputElement>()
@@ -504,7 +514,7 @@ watch(
             下载完整数据 CSV
           </button>
           <button
-            v-if="kind === 'cells' && signalOnly"
+            v-if="kind === 'cells' && (signalOnly || !currentPlot)"
             class="preview"
             :disabled="opened !== sample || !!job || store.busy"
             @click="startPreview"
@@ -547,16 +557,17 @@ watch(
         </div>
         <p v-if="cellCount !== undefined && kind === 'cells'">
           检出 {{ cellCount }} 个细胞；预览不会直接建立当前数据。
+          <RouterLink to="/extraction">前往提取批次 →</RouterLink>
         </p>
-        <dl
+        <div
           v-if="currentPlot?.detail && Object.keys(currentPlot.detail).length"
-          class="detail-list"
+          class="raw-detail-strip"
         >
-          <div v-for="(value, key) in currentPlot.detail" :key="key">
-            <dt>{{ key }}</dt>
-            <dd>{{ value }}</dd>
-          </div>
-        </dl>
+          <span v-for="(value, key) in currentPlot.detail" :key="key" class="raw-detail-chip">
+            <small>{{ detailLabels[String(key)] ?? key }}</small>
+            <strong>{{ value }}</strong>
+          </span>
+        </div>
         <CellWindowPlot
           v-if="currentPlot"
           :key="kind"
@@ -671,8 +682,30 @@ watch(
   width: auto;
   max-width: 100%;
 }
-.raw-page button[aria-pressed='true'] {
-  background: #e4f2f4;
-  border-color: var(--teal);
+.raw-parameter-panel .parameter-apply-actions {
+  position: sticky;
+  bottom: 0;
+  z-index: var(--z-sticky);
+  background: var(--surface);
+  padding: 8px 0;
+  border-top: 1px solid var(--border);
+}
+.raw-detail-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  padding: 6px 10px;
+  margin: 6px 0;
+  border: 1px solid var(--border);
+  border-radius: var(--control-radius);
+  background: var(--panel-soft);
+}
+.raw-detail-chip {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+}
+.raw-detail-chip small {
+  color: var(--muted);
 }
 </style>

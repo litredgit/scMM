@@ -1,6 +1,16 @@
 import type { AnalysisOperation, PlotKind, ResultName } from './types'
 import contract from './results.contract.json'
 
+export type AnalysisPlotKind =
+  | PlotKind
+  | 'heatmap'
+  | 'feature_scatter'
+  | 'exploration'
+  | 'group_comparison'
+  | 'pertpy'
+  | 'wgcna'
+  | 'visual_diagnostics'
+
 // Explicit browser contracts are checked against the application catalog.
 export const operations = contract.operations as Record<
   AnalysisOperation,

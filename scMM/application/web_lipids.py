@@ -690,11 +690,12 @@ class LipidWorkflow:
                     sorting.get("candidate_sort", "recommended"),
                     sorting.get("candidate_descending", False),
                 )
+            feature_offset = int(values.get("feature_offset", 0))
             review_groups_all = _group_candidates(for_review)
             feature_candidate_groups = review_groups_all[
-                values["offset"] : values["offset"] + values["limit"]
+                feature_offset : feature_offset + values["limit"]
             ]
-            review_rows = for_review[values["offset"] : values["offset"] + values["limit"]]
+            review_rows = for_review[feature_offset : feature_offset + values["limit"]]
             review_table = table_view(
                 pd.DataFrame([{**row, "species": record_species(row)} for row in review_rows]),
                 limit=values["limit"],

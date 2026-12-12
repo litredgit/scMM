@@ -131,10 +131,4 @@ const quantitationMissing = computed(
 .module-continue a:hover {
   text-decoration: underline;
 }
-@media (max-width: 760px) {
-  .module-context,
-  .module-intake-grid {
-    grid-template-columns: 1fr;
-  }
-}
 </style>

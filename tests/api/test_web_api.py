@@ -669,6 +669,54 @@ def test_parameter_rows_validate_all_before_applying(api):
     )
 
 
+def test_parameter_rows_merge_with_live_settings_and_reject_conflicting_fields(api):
+    client, *_ = api
+    headers = session(client)
+    create(client, headers)
+    state = add(client, headers)
+    ids = [row["id"] for row in state["project"]["manifest"]["samples"]]
+    path = "/api/v1/workspace/parameters"
+    original = client.get(path, headers=headers).json()
+    resolution = original["resolution"] + 3000
+    updated = client.put(
+        path,
+        headers=headers,
+        json={"revision": state["revision"], "parameters": {**original, "resolution": resolution}},
+    )
+    assert updated.status_code == 200, updated.text
+    snr = original["cell_snr"]
+    response = client.put(
+        path + "/rows",
+        headers=headers,
+        json={
+            "revision": updated.json()["revision"],
+            "edits": {key: {"cell_snr": snr + 1} for key in ids},
+            "expected": {key: {"cell_snr": snr} for key in ids},
+        },
+    )
+    assert response.status_code == 200, response.text
+    updated = response.json()
+    manifest = updated["project"]["manifest"]
+    assert manifest["parameters"]["resolution"] == resolution
+    assert all(
+        sample["parameters"]["resolution"] == resolution
+        and sample["parameters"]["cell_snr"] == snr + 1
+        for sample in manifest["samples"]
+    )
+
+    conflict = client.put(
+        path + "/rows",
+        headers=headers,
+        json={
+            "revision": updated["revision"],
+            "edits": {key: {"cell_snr": snr + 2} for key in ids},
+            "expected": {ids[0]: {"cell_snr": snr + 1}, ids[-1]: {"cell_snr": snr}},
+        },
+    )
+    assert conflict.status_code == 400
+    assert client.get("/api/v1/workspace", headers=headers).json() == updated
+
+
 def test_data_inspection_is_read_only_and_metadata_edits_preserve_matrix(api):
     client, _manager, _, _, results = api
     data = write_dataset(results)

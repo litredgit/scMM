@@ -51,9 +51,15 @@ function rangeValue(key: string, index: number) {
   return (model.value[key] as number[] | null)?.[index] ?? ''
 }
 function rangeNumber(key: string, index: number, value: number | null) {
-  const current = [...((model.value[key] as number[] | null) ?? [0, 0])]
-  current[index] = value ?? 0
-  model.value[key] = value === null ? null : current
+  const existing = model.value[key] as (number | null)[] | null | undefined
+  if (!existing && value === null) {
+    model.value[key] = null
+    emit('edited')
+    return
+  }
+  const current: (number | null)[] = existing ? [...existing] : [null, null]
+  current[index] = value
+  model.value[key] = current.every((item) => item === null) ? null : current
   emit('edited')
 }
 function help(key: string) {

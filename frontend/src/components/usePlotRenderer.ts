@@ -12,6 +12,7 @@ import type { Figure } from '../api/types'
 import { applyViewport, mergeRelayout, readViewport } from './plotViewport'
 import { applyLegend } from './plotPresentation'
 import { isChromatogram, isMassSpectrum, type SpectrumSettings } from './spectrumPresentation'
+import { attachPlotPointerPick } from './usePlotPointerPick'
 import type { useWorkspace } from '../stores/workspace'
 
 type RenderOptions = {
@@ -229,6 +230,7 @@ export function usePlotRenderer({
             ) => void
             removeAllListeners?: (name: string) => void
           }
+          let lastHistoryAt = 0
           graph.removeAllListeners?.('plotly_relayout')
           graph.on?.('plotly_relayout', (event) => {
             const layout = (graph as unknown as { layout?: Record<string, unknown> }).layout
@@ -240,8 +242,16 @@ export function usePlotRenderer({
                 nativeStyle,
               )
               const changed = JSON.stringify(viewport.value) !== JSON.stringify(next)
-              if (nativeStyle && changed)
-                spectrumHistory.value = [...spectrumHistory.value.slice(-19), { ...viewport.value }]
+              if (nativeStyle && changed) {
+                const now = Date.now()
+                if (now - lastHistoryAt > 200 || !spectrumHistory.value.length) {
+                  spectrumHistory.value = [
+                    ...spectrumHistory.value.slice(-19),
+                    { ...viewport.value },
+                  ]
+                }
+                lastHistoryAt = now
+              }
               viewport.value = next
               emit('viewport', viewport.value)
               if (nativeStyle && changed) void draw()
@@ -259,98 +269,38 @@ export function usePlotRenderer({
             if (nativeStyle && changed) void draw()
           })
           cleanupPick?.()
-          let press: { x: number; y: number; panel: Element } | undefined
-          let panel: Element | undefined
-          let handled = false
-          function plotAxis(element?: Element) {
-            const axisName = /^x(\d*)y/.exec(element?.getAttribute('data-subplot') ?? '')?.[1] ?? ''
-            return `xaxis${axisName}`
-          }
-          function xAt(pointer: MouseEvent, element?: Element) {
-            const axis = (
-              graph as unknown as {
-                _fullLayout?: Record<
-                  string,
-                  { _offset: number; _length: number; p2d(pixel: number): number }
-                >
-              }
-            )._fullLayout?.[plotAxis(element)]
-            if (!axis) return
-            const pixel = pointer.clientX - graph.getBoundingClientRect().left - axis._offset
-            if (pixel < 0 || pixel > axis._length) return
-            const x = axis.p2d(pixel)
-            return Number.isFinite(x)
-              ? { x, xUnitsPerPixel: Math.abs(axis.p2d(pixel + 1) - x) }
-              : undefined
-          }
-          const down = (event: PointerEvent) => {
-            const target = (event.target as Element)?.closest?.('.nsewdrag, .xdrag')
-            const subplot = target?.getAttribute('data-subplot')
-            const plot = target?.matches('.nsewdrag')
-              ? target
-              : [...graph.querySelectorAll('.nsewdrag')].find(
-                  (region) => region.getAttribute('data-subplot') === subplot,
-                )
-            panel = plot ?? undefined
-            press =
-              event.button === 0 && plot
-                ? { x: event.clientX, y: event.clientY, panel: plot }
-                : undefined
-            handled = false
-          }
-          const up = (event: PointerEvent) => {
-            const start = press
-            press = undefined
-            if (
-              !props.pickX ||
-              props.selectRange ||
-              !fresh.value ||
-              !start ||
-              Math.hypot(event.clientX - start.x, event.clientY - start.y) > 4
-            )
-              return
-            const box = start.panel.getBoundingClientRect()
-            if (event.clientY < box.top || event.clientY > box.bottom + 6) return
-            const point = xAt(event, start.panel)
-            if (!point) return
-            requestAnimationFrame(() => {
-              if (!handled && token === generation)
-                emit('point-click', {
-                  points: [{ x: point.x }],
-                  xUnitsPerPixel: point.xUnitsPerPixel,
-                })
-            })
-          }
-          graph.addEventListener('pointerdown', down)
-          // Plotly temporarily captures the drag over the document, outside the graph.
-          window.addEventListener('pointerup', up, true)
-          cleanupPick = () => {
-            graph.removeEventListener('pointerdown', down)
-            window.removeEventListener('pointerup', up, true)
-          }
+          const pointerPick = attachPlotPointerPick(graph, {
+            isEnabled: () =>
+              Boolean(props.pickX && !props.selectRange && fresh.value && token === generation),
+            onPickX: (payload) => emit('point-click', payload),
+          })
+          cleanupPick = pointerPick.cleanup
           graph.removeAllListeners?.('plotly_clickannotation')
           graph.on?.('plotly_clickannotation', (event) => {
             if (fresh.value && typeof event.annotation?.x === 'number') {
-              handled = true
+              pointerPick.markHandled()
               emit('point-click', { points: [{ x: event.annotation.x }] })
             }
           })
           graph.removeAllListeners?.('plotly_click')
           graph.on?.('plotly_click', (data) => {
             if (!fresh.value) return
-            handled = true
+            pointerPick.markHandled()
             const axis = (
               graph as unknown as {
                 _fullLayout?: Record<string, { range?: number[]; _length?: number }>
               }
-            )._fullLayout?.[plotAxis(panel)]
+            )._fullLayout?.[pointerPick.plotAxis(pointerPick.currentPanel())]
             const range = axis?.range
             const xUnitsPerPixel =
               range?.length === 2 && axis?._length
                 ? Math.abs(range[1]! - range[0]!) / axis._length
                 : undefined
             const points = data.points ?? []
-            const pointer = props.pickX && data.event ? xAt(data.event, panel) : undefined
+            const pointer =
+              props.pickX && data.event
+                ? pointerPick.xAt(data.event, pointerPick.currentPanel())
+                : undefined
             emit('point-click', {
               points: pointer ? points.map((point) => ({ ...point, x: pointer.x })) : points,
               xUnitsPerPixel,
@@ -394,6 +344,7 @@ export function usePlotRenderer({
       props.figure,
       position.value,
       props.selectRange,
+      chartWidth.value,
       chartHeight.value,
       legendItems.value,
       pointOpacity.value,
@@ -409,15 +360,18 @@ export function usePlotRenderer({
     },
     { deep: false },
   )
+  let resizeFrame = 0
   onMounted(() => {
     observer = new ResizeObserver(() => {
-      if (active && element.value?.clientWidth) {
-        const width = Math.round(element.value.clientWidth)
-        if (width !== chartWidth.value) {
-          chartWidth.value = width
-          void draw()
+      if (!active || !element.value?.clientWidth) return
+      const width = Math.round(element.value.clientWidth)
+      if (width === chartWidth.value) return
+      cancelAnimationFrame(resizeFrame)
+      resizeFrame = requestAnimationFrame(() => {
+        if (active && element.value?.clientWidth) {
+          chartWidth.value = Math.round(element.value.clientWidth)
         }
-      }
+      })
     })
     if (element.value) {
       chartWidth.value = Math.round(element.value.clientWidth) || 900
@@ -427,6 +381,7 @@ export function usePlotRenderer({
   })
   onActivated(() => {
     active = true
+    if (element.value) observer?.observe(element.value)
     void nextTick(() => {
       chartWidth.value = Math.round(element.value?.clientWidth || 900)
       void draw()
@@ -435,14 +390,20 @@ export function usePlotRenderer({
   onDeactivated(() => {
     active = false
     ++generation
+    cancelAnimationFrame(resizeFrame)
+    observer?.disconnect()
     cleanupPick?.()
   })
   onBeforeUnmount(() => {
     active = false
     ++generation
+    cancelAnimationFrame(resizeFrame)
     observer?.disconnect()
     cleanupPick?.()
-    if (element.value) plotly?.purge(element.value)
+    const target = element.value
+    void chain.finally(() => {
+      if (target) plotly?.purge(target)
+    })
   })
 
   return {

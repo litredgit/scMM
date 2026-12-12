@@ -12,6 +12,33 @@ const { cluster, info, tab, store, figures, execute, clusterConflict } = useAnal
       <h2>聚类</h2>
       <div class="field-grid">
         <label
+          ><FieldLabel name="clustering" /><select
+            aria-label="clustering"
+            v-model="cluster.method"
+            :disabled="store.busy"
+          >
+            <option
+              v-for="v in ['kmeans', 'hierarchical', 'dbscan', 'leiden', 'louvain']"
+              :key="v"
+              :value="v"
+            >
+              {{ displayName(v) }}
+            </option>
+          </select></label
+        ><label v-if="['kmeans', 'hierarchical'].includes(cluster.method)"
+          ><FieldLabel name="n_clusters" /><input
+            aria-label="n_clusters"
+            v-model.number="cluster.n_clusters"
+            type="number"
+            min="2"
+            :disabled="store.busy" /></label
+        ><label
+          ><FieldLabel name="cluster_key" /><input
+            aria-label="cluster_key"
+            v-model="cluster.key"
+            :disabled="store.busy"
+        /></label>
+        <label
           >输入表示<select v-model="cluster.use_rep" :disabled="store.busy">
             <option value="X">当前矩阵</option>
             <option v-for="key in info?.embeddings" :key="key" :value="key">{{ key }}</option>
@@ -156,35 +183,6 @@ const { cluster, info, tab, store, figures, execute, clusterConflict } = useAnal
           </template>
         </div>
       </details>
-      <div class="field-grid">
-        <label
-          ><FieldLabel name="clustering" /><select
-            aria-label="clustering"
-            v-model="cluster.method"
-            :disabled="store.busy"
-          >
-            <option
-              v-for="v in ['kmeans', 'hierarchical', 'dbscan', 'leiden', 'louvain']"
-              :key="v"
-              :value="v"
-            >
-              {{ displayName(v) }}
-            </option>
-          </select></label
-        ><label v-if="['kmeans', 'hierarchical'].includes(cluster.method)"
-          ><FieldLabel name="n_clusters" /><input
-            aria-label="n_clusters"
-            v-model.number="cluster.n_clusters"
-            type="number"
-            min="2"
-            :disabled="store.busy" /></label
-        ><label
-          ><FieldLabel name="cluster_key" /><input
-            aria-label="cluster_key"
-            v-model="cluster.key"
-            :disabled="store.busy"
-        /></label>
-      </div>
       <p v-if="clusterConflict" role="status" class="state-note">{{ clusterConflict }}</p>
       <button
         class="primary"

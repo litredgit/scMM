@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
+import { useReadScope } from '../../api/readScope'
 import { useWorkspace } from '../../stores/workspace'
 const props = defineProps<{ sample: string; summary?: Record<string, unknown> }>()
 const model = defineModel<Record<string, unknown>>({ required: true })
 const emit = defineEmits<{ edited: [] }>()
 const store = useWorkspace()
 const hints = ref<{ windows: number[][]; resolutions: number[]; note: string }>()
+const reads = useReadScope(() => [store.current?.workspace_id, store.project?.path, props.sample])
 watch(
   () => props.sample,
   () => {
@@ -13,11 +15,13 @@ watch(
   },
 )
 async function read() {
-  const sample = props.sample
+  const accept = reads.begin()
   const value = await store.read<typeof hints.value>(
-    `/raw/acquisition?sample_id=${encodeURIComponent(sample)}`,
+    `/raw/acquisition?sample_id=${encodeURIComponent(props.sample)}`,
+    undefined,
+    accept,
   )
-  if (sample === props.sample && value) hints.value = value
+  if (accept() && value) hints.value = value
 }
 async function detect() {
   const sample = props.sample

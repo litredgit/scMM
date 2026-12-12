@@ -1,15 +1,24 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
 import { useWorkspace } from '../../stores/workspace'
+import { useReadScope } from '../../api/readScope'
 import { ionPath, type IonInfo } from '../../api/ions'
 const store = useWorkspace()
 const info = ref<IonInfo>()
 const selected = ref('')
-let generation = 0
+const reads = useReadScope(
+  () => [store.current?.workspace_id, store.project?.path, store.current?.revision],
+  () => void refresh(),
+)
 async function refresh() {
-  const token = ++generation
-  const result = await store.read<IonInfo>(ionPath('info'), undefined, () => token === generation)
-  if (result) {
+  if (!store.project) {
+    info.value = undefined
+    selected.value = ''
+    return
+  }
+  const accept = reads.begin()
+  const result = await store.read<IonInfo>(ionPath('info'), undefined, accept)
+  if (result && accept()) {
     info.value = result
     selected.value = result.active_branch_id ?? ''
   }

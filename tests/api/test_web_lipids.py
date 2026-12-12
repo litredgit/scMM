@@ -1068,3 +1068,23 @@ def test_database_polarity_and_cross_polarity_review_isolation(workflow, monkeyp
     result = query(workflow, negative)
     assert not result["annotation_names"] and not result["selected"]
     assert query(workflow, version)["annotation_names"]["f0"] == "正离子"
+
+
+def test_lipid_query_feature_offset_independent_from_table_offset(workflow, monkeypatch):
+    setup_lipids(workflow, monkeypatch)
+    version = run_lipids(workflow)
+    post = workflow[-1]
+    res = post(
+        "/lipids/query",
+        {
+            "version": version,
+            "feature_id": "f0",
+            "offset": 50,
+            "feature_offset": 0,
+            "limit": 50,
+        },
+    )
+    res.raise_for_status()
+    payload = res.json()
+    assert payload["candidate_groups"] == []
+    assert len(payload["feature_candidate_groups"]) >= 1

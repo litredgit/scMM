@@ -505,11 +505,8 @@
         "frontend/tests/annotation-spectrum.spec.ts"
       ],
       "sources": [
-        "frontend/src/features/preprocess/*Lipid*",
-        "frontend/src/features/preprocess/useLipid*.ts",
         "frontend/src/features/annotation/*",
-        "frontend/src/features/analysis/modules/AnnotationEvidencePanel.vue",
-        "frontend/src/features/preprocess/lipids.ts"
+        "frontend/src/features/annotation/composables/*"
       ],
       "downstream": [],
       "extras": ["web"]
@@ -576,7 +573,8 @@
         "frontend/src/features/preprocess/QualityPanel.vue",
         "frontend/src/features/preprocess/QCComparison.vue",
         "frontend/src/features/preprocess/SelectionLabels.vue",
-        "frontend/src/features/preprocess/DataInspection.vue"
+        "frontend/src/features/preprocess/DataInspection.vue",
+        "frontend/src/features/preprocess/BatchCorrectionForm.vue"
       ],
       "downstream": ["browser-operations"],
       "extras": ["web", "plot", "cluster", "supervised"]
@@ -584,7 +582,10 @@
     "browser-storage": {
       "kind": "browser",
       "tests": ["frontend/tests/storage.spec.ts"],
-      "sources": ["frontend/src/components/SavedItems.vue"],
+      "sources": [
+        "frontend/src/components/SavedItems.vue",
+        "frontend/src/components/RetentionPanel.vue"
+      ],
       "downstream": [],
       "extras": ["web", "plot", "cluster", "supervised"]
     },

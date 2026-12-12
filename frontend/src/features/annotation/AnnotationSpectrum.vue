@@ -6,7 +6,7 @@ import { useReadScope } from '../../api/readScope'
 import { useViewState } from '../../api/viewState'
 import { useWorkspace } from '../../stores/workspace'
 import type { AnnotationSource, Figure } from '../../api/types'
-import { ms2Label, type AnnotationSpectrum } from '../preprocess/lipids'
+import { ms2Label, ms2UiLabel, type AnnotationSpectrum } from './lipids'
 import type { ReviewTarget } from './useAnnotationSource'
 import FeatureCells from './FeatureCells.vue'
 
@@ -193,7 +193,7 @@ const activeOverlay = computed(() =>
   overlay.value?.source_identity === axis.value.source_identity &&
   overlay.value.version === props.version &&
   overlay.value.sample === sample.value &&
-  (!props.grouping || overlay.value.grouping === props.grouping)
+  overlay.value.grouping === props.grouping
     ? overlay.value
     : undefined,
 )
@@ -318,14 +318,16 @@ const outside = computed(
     (!filtered.value.some((peak) => peak.feature_id === props.featureId) ||
       (props.resultIds && !props.resultIds.includes(props.featureId))),
 )
-watch([filtered, () => props.featureId], () => {
-  const index = filtered.value.findIndex((peak) => peak.feature_id === props.featureId)
-  if (index >= 0) peakPage.value = Math.floor(index / pageSize)
-  else
-    peakPage.value = Math.min(
-      peakPage.value,
-      Math.max(0, Math.ceil(filtered.value.length / pageSize) - 1),
-    )
+watch(
+  () => props.featureId,
+  (id) => {
+    const index = filtered.value.findIndex((peak) => peak.feature_id === id)
+    if (index >= 0) peakPage.value = Math.floor(index / pageSize)
+  },
+)
+watch(filtered, (rows) => {
+  const maxPage = Math.max(0, Math.ceil(rows.length / pageSize) - 1)
+  if (peakPage.value > maxPage) peakPage.value = maxPage
 })
 function select(id: string) {
   overlaps.value = []
@@ -660,7 +662,7 @@ useViewState('annotation_spectrum', {
             选中 {{ selected.feature_id }} · m/z {{ selected.mz }} ·
             {{ selectedLabel?.label || coverage(selected) }}
             <template v-if="selectedLabel?.label">
-              · {{ ms2Label(selectedLabel.ms2_status) }}</template
+              · {{ ms2UiLabel(selectedLabel.ms2_status) }}</template
             >
             <template v-if="activeOverlay?.external_names?.[selected.feature_id]">
               · 外部名称 {{ activeOverlay.external_names[selected.feature_id] }}</template
@@ -788,6 +790,7 @@ useViewState('annotation_spectrum', {
                 否定关联
               </button>
               <button
+                class="restore"
                 :disabled="store.busy || row.review === 'pending'"
                 @click="emit('review', row.id, 'pending')"
               >
@@ -875,10 +878,6 @@ useViewState('annotation_spectrum', {
 .peak-items small {
   grid-column: 1 / -1;
 }
-button[aria-pressed='true'] {
-  background: #e4f2f4;
-  border-color: var(--teal);
-}
 .review-tabs {
   display: flex;
   gap: 4px;
@@ -908,9 +907,7 @@ button[aria-pressed='true'] {
 .overlap-list {
   display: grid;
   gap: 3px;
-  max-height: 155px;
   padding: 6px;
   border: 1px solid var(--border);
-  overflow: auto;
 }
 </style>

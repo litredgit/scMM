@@ -135,12 +135,15 @@ async function run(download: boolean) {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 .image-preview {
+  position: sticky;
+  top: 0;
   min-height: 320px;
+  max-height: 70vh;
   display: grid;
   align-content: center;
   justify-items: center;
   padding: 10px;
-  border: 1px solid #dbe4ed;
+  border: 1px solid var(--border);
   background: #f4f7fa;
   overflow: auto;
 }

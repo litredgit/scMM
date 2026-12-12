@@ -1,7 +1,4 @@
 /* Desktop work areas keep the current visual language and prioritize the figures. */
-.mobile-nav-toggle {
-  display: none;
-}
 .account-menu {
   position: relative;
   max-width: 180px;
@@ -22,6 +19,7 @@
 }
 .account-menu-body {
   position: absolute;
+  z-index: var(--z-drawer);
   right: 0;
   top: calc(100% + 6px);
   min-width: 150px;
@@ -46,12 +44,12 @@
 .alert.workspace-feedback {
   position: sticky;
   top: calc(var(--topbar-height) + 8px);
-  z-index: 24;
+  z-index: var(--z-feedback);
   box-shadow: var(--shadow-card);
 }
-@media (min-width: 1800px) {
+@media (min-width: 1400px) {
   .assistant-expanded #main-content {
-    width: calc(100% - 460px);
+    width: calc(100% - 452px);
     margin-left: 0;
     margin-right: auto;
   }
@@ -59,23 +57,13 @@
 .raw-sample-toolbar .detail-list {
   flex-basis: 100%;
   margin: 0;
-  font-size: 14px;
-}
-.reference-preset {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: end;
-  gap: 10px;
-  margin-bottom: 18px;
-}
-.reference-preset label {
-  flex: 1 1 170px;
+  font-size: var(--text-body);
 }
 .parameter-state {
   border-left: 3px solid #2a9276;
   padding: 10px 12px;
   background: #f2faf6;
-  font-size: 14px;
+  font-size: var(--text-body);
 }
 .parameter-state.pending {
   border-color: #c18a20;
@@ -100,13 +88,10 @@
 .extraction-workspace .page-title {
   order: -2;
 }
-.extraction-workspace:not(.has-batch) .extraction-preparation {
-  order: -1;
-}
 .extraction-preparation > summary,
 .history-panel > summary,
 .card > summary {
-  font-size: 14px;
+  font-size: var(--text-body);
   font-weight: 650;
   cursor: pointer;
 }
@@ -117,16 +102,6 @@
   margin-top: 24px;
   padding-top: 20px;
   border-top: 1px solid var(--border);
-}
-.review-signal {
-  padding: 16px;
-  margin: 16px 0;
-  background: #f7f9fd;
-  border-radius: 3px;
-}
-.review-signal > select {
-  max-width: 360px;
-  margin-right: 10px;
 }
 .qc-details {
   margin: 16px 0;
@@ -178,41 +153,13 @@
   min-width: 0;
 }
 @media (min-width: 1600px) {
-  .analysis-module-split {
-    display: grid;
-    grid-template-columns: minmax(280px, 0.7fr) minmax(0, 1.7fr);
-    gap: 24px;
-    align-items: start;
-  }
-  .analysis-calculation {
-    padding-right: 20px;
-    border-right: 1px solid var(--border);
-  }
-  .analysis-calculation .field-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .analysis-visualization {
-    margin-top: 0;
-  }
-  .assistant-expanded .analysis-module-split {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .assistant-expanded .analysis-calculation {
-    border-right: 0;
-    padding-right: 0;
-  }
   .result-export-grid {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   }
 }
-@media (max-width: 1200px) {
-  .raw-workflow {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
 .raw-file-details {
   flex-basis: 100%;
-  font-size: 14px;
+  font-size: var(--text-body);
 }
 .raw-file-details > summary {
   cursor: pointer;
@@ -248,7 +195,7 @@
 }
 .analysis-page .page-title h1 {
   margin: 0;
-  font-size: 24px;
+  font-size: var(--text-title);
 }
 .analysis-page .page-title p {
   display: none;
@@ -303,41 +250,22 @@
 }
 .display-settings > summary {
   cursor: pointer;
-  font-size: 14px;
+  font-size: var(--text-small);
   color: var(--muted);
 }
-.parameter-range {
-  flex: 1 0 100%;
+.analysis-page .analysis-module-split:has(> .parameters-pinned) {
   display: grid;
+  grid-template-columns: minmax(260px, 0.7fr) minmax(0, 1.8fr);
+  align-items: start;
+}
+.parameters-pinned .field-grid {
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
 }
-.parameter-range .parameter-field {
-  width: auto;
-  min-width: 0;
-}
-.parameter-range input {
-  width: 100%;
-  min-width: 0;
-}
-@media (min-width: 1100px) {
-  .analysis-page .analysis-module-split:has(> .parameters-pinned) {
-    display: grid;
-    grid-template-columns: minmax(260px, 0.7fr) minmax(0, 1.8fr);
-    align-items: start;
-  }
-  .parameters-pinned .field-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
+.main-shell.assistant-expanded .analysis-page .analysis-module-split:has(> .parameters-pinned) {
+  grid-template-columns: minmax(0, 1fr);
 }
 .qc-plots.comparing {
   gap: 16px;
-}
-@media (min-width: 1100px) {
-  .qc-plots.comparing {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
 }
 
 .analysis-calculation {
@@ -398,16 +326,6 @@
 .analysis-module-split > .section-nav {
   grid-column: 1 / -1;
 }
-
-@media (min-width: 761px) {
-  th,
-  td {
-    padding: 9px 12px;
-  }
-}
-.overview-grid > details.card {
-  align-self: start;
-}
 .task-section summary h4 {
   display: inline;
   font-size: 16px;
@@ -460,31 +378,10 @@
 }
 
 /* Stable, semantic parameter groups; field sizes do not change while editing. */
-.raw-parameter-panel .parameter-controls {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  align-items: start;
-}
-.raw-parameter-panel .parameter-field {
-  min-width: 0;
-}
-.raw-parameter-panel .parameter-field-full {
-  grid-column: 1 / -1;
-}
-.raw-parameter-panel .parameter-input {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  width: 100%;
-  min-width: 0;
-}
-.raw-parameter-panel .parameter-field input:not([type='checkbox']),
-.raw-parameter-panel .parameter-field select {
-  min-width: 0;
-}
 .parameter-unit {
   flex: 0 0 auto;
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--text-small);
 }
 .parameter-section + .parameter-section {
   border-top: 1px solid var(--border);
@@ -594,7 +491,7 @@
 }
 .page-overview details {
   position: relative;
-  z-index: 22;
+  z-index: var(--z-page-guide);
 }
 .page-overview summary,
 .inline-explanation summary {
@@ -622,45 +519,11 @@
   color: var(--muted);
 }
 
-.raw-parameter-panel .parameter-field input {
-  max-width: 140px;
-}
-.raw-parameter-panel .parameter-range {
-  max-width: 300px;
-}
 .parameter-sections .parameter-field-full {
   grid-column: 1 / -1;
 }
-.batch-task-panel:has(> .matrix-download) {
-  container-type: inline-size;
-}
-.batch-task-panel > .field {
-  display: inline-flex;
-  max-width: 55%;
-  margin-right: 12px;
-}
-.batch-task-panel > .matrix-download {
-  display: inline-flex;
-  max-width: 42%;
-  vertical-align: bottom;
-}
-.extraction-preparation input {
+.extraction-preparation .parameter-field input[type='number'] {
   width: 120px;
-}
-.parameter-pair {
-  display: flex;
-  gap: 6px;
-  min-width: 210px;
-}
-.extraction-preparation .parameter-pair input {
-  width: 100px;
-}
-.batch-task-panel > .matrix-download {
-  flex-wrap: wrap;
-  gap: 8px;
-}
-.batch-task-panel > .matrix-download details[open] {
-  flex-basis: 100%;
 }
 
 /* Preview fields retain stable widths based on their numeric display length. */
@@ -691,7 +554,7 @@
   flex-wrap: nowrap;
 }
 .raw-parameter-panel .parameter-field-mass .parameter-unit {
-  display: none;
+  flex: 0 0 auto;
 }
 .raw-parameter-panel .parameter-field-full {
   flex: 1 0 100%;
@@ -741,10 +604,8 @@
   margin: 8px 0;
   gap: 6px;
 }
-.reference-settings {
-  margin: 6px 0;
-}
 .batch-toolbar {
+  position: relative;
   display: flex;
   flex-wrap: wrap;
   gap: 6px 10px;
@@ -757,12 +618,14 @@
   margin: 0;
 }
 .batch-toolbar .matrix-download {
+  position: static;
   display: flex;
   flex-wrap: wrap;
   align-items: end;
   gap: 6px;
   margin: 0;
   padding: 0;
+  border-top: 0;
 }
 .batch-toolbar .actions {
   margin: 0;
@@ -787,14 +650,4 @@
 
 .matrix-download {
   position: relative;
-}
-
-.batch-toolbar .matrix-download {
-  border-top: 0;
-}
-.batch-toolbar {
-  position: relative;
-}
-.batch-toolbar .matrix-download {
-  position: static;
 }

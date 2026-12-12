@@ -29,6 +29,9 @@ watch(
   },
   { immediate: true },
 )
+watch(annotation, () => {
+  offset.value = 0
+})
 watch([annotation, offset, () => store.current?.revision], () => void loadTable())
 async function loadTable() {
   if (!info.value?.initialized) return
@@ -79,7 +82,9 @@ async function annotate() {
   }
 }
 async function fileText(event: Event) {
-  const file = (event.target as HTMLInputElement).files?.[0]
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
   if (!file) return
   const text = await file.text()
   database.value = text
@@ -144,6 +149,14 @@ watch(columnNames, () => {
         accept=".json,.csv,.tsv,.sdf"
         @change="fileText($event)"
     /></label>
+    <label
+      >库内容格式<select v-model="databaseFormat">
+        <option value="json">JSON</option>
+        <option value="csv">CSV</option>
+        <option value="tsv">TSV</option>
+        <option value="sdf">SDF</option>
+      </select></label
+    >
     <label title="record_id/name/formula/exact_mass：formula 与 exact_mass 至少提供一个"
       >候选库内容<textarea
         v-model="database"
@@ -180,6 +193,17 @@ watch(columnNames, () => {
     >
       下载完整候选
     </button>
+    <div v-if="table && tableKind === 'candidates'" class="actions">
+      <span>
+        {{
+          table.total
+            ? `共 ${table.total} 行 · 显示 ${offset + 1}–${Math.min(offset + 100, table.total)}`
+            : '共 0 行'
+        }}
+      </span>
+      <button :disabled="offset === 0" @click="offset = Math.max(0, offset - 100)">上一页</button>
+      <button :disabled="offset + 100 >= table.total" @click="offset += 100">下一页</button>
+    </div>
     <DataTableView
       v-if="table && tableKind === 'candidates'"
       :table="{

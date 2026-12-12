@@ -15,6 +15,7 @@ import PlotView from '../../components/PlotView.vue'
 import DataTableView from '../../components/DataTable.vue'
 import QCComparison from './QCComparison.vue'
 import QualityPanel from './QualityPanel.vue'
+import BatchCorrectionForm from './BatchCorrectionForm.vue'
 import DataViewSelector from '../ions/DataViewSelector.vue'
 const store = useWorkspace()
 const stages = [
@@ -319,7 +320,6 @@ useViewState('preprocess', {
   fraction,
   contamination,
   layer,
-  impact,
   advanced,
   subsetCells,
   subsetFeatures,
@@ -359,62 +359,12 @@ useViewState('preprocess', {
         <h2>{{ stage.name }}</h2>
         <p v-if="operation === 'impute'" class="muted">默认跳过插补，可根据数据和分析需求选用。</p>
         <div class="field-grid">
-          <template v-if="operation === 'batch_correction'">
-            <label
-              >校正方法<select v-model="correction.method" :disabled="store.busy">
-                <option value="linear">线性模型</option>
-                <option value="location_scale">位置与尺度</option>
-                <option value="combat">ComBat</option>
-              </select></label
-            >
-            <label
-              >批次列<select v-model="correction.batch_key" :disabled="store.busy">
-                <option value="">选择批次列</option>
-                <option v-for="(_, key) in info?.observations" :key="key">{{ key }}</option>
-              </select></label
-            >
-            <label
-              >输入强度层<select v-model="correction.layer" :disabled="store.busy">
-                <option value="">当前矩阵</option>
-                <option v-for="key in info?.layers ?? []" :key="key">{{ key }}</option>
-              </select></label
-            >
-            <template v-if="correction.method === 'location_scale'">
-              <label
-                >参考批次<select v-model="correction.reference" :disabled="store.busy">
-                  <option value="">全体观测</option>
-                  <option
-                    v-for="key in (info?.observations[correction.batch_key] ?? []).filter(Boolean)"
-                    :key="key"
-                  >
-                    {{ key }}
-                  </option>
-                </select></label
-              >
-              <label class="inline-check">
-                <input
-                  v-model="correction.scale"
-                  type="checkbox"
-                  :disabled="store.busy"
-                />同时调整尺度
-              </label>
-            </template>
-            <label v-else
-              >需要保留的协变量<select
-                v-model="correction.covariates"
-                multiple
-                :disabled="store.busy"
-              >
-                <option
-                  v-for="(_, key) in info?.observations"
-                  :key="key"
-                  :disabled="key === correction.batch_key"
-                >
-                  {{ key }}
-                </option>
-              </select></label
-            >
-          </template>
+          <BatchCorrectionForm
+            v-if="operation === 'batch_correction'"
+            v-model="correction"
+            :busy="store.busy"
+            :info="info"
+          />
           <template v-if="operation === 'filter'"
             ><label
               ><FieldLabel name="min_total" /><ScientificInput
@@ -634,9 +584,19 @@ useViewState('preprocess', {
           </p>
         </details>
         <div class="actions">
-          <button class="preview" :disabled="store.busy || !correctionReady" @click="run(true)">
+          <button
+            class="preview"
+            :disabled="store.busy || !correctionReady"
+            :title="!correctionReady ? '请选择批次列或完善参数' : ''"
+            @click="run(true)"
+          >
             检查影响</button
-          ><button class="primary" :disabled="store.busy || !correctionReady" @click="run(false)">
+          ><button
+            class="primary"
+            :disabled="store.busy || !correctionReady"
+            :title="!correctionReady ? '请选择批次列或完善参数' : ''"
+            @click="run(false)"
+          >
             应用到当前数据
           </button>
         </div>

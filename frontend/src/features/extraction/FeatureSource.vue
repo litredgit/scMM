@@ -37,6 +37,7 @@ watch(
   () =>
     JSON.stringify([
       ...context(),
+      store.current?.revision,
       store.project?.manifest.feature_strategy,
       store.project?.manifest.feature_list_id,
     ]),
@@ -47,10 +48,6 @@ watch(
     if (store.project) void refresh()
   },
   { immediate: true },
-)
-watch(
-  () => store.current?.revision,
-  () => void refresh(),
 )
 watch(listId, () => {
   listPreview.value = undefined
@@ -247,6 +244,15 @@ watch(
             combination.ppm < 0 ||
             combination.ppm > 1000 ||
             combination.list_ids.includes('')
+          "
+          :title="
+            combination.list_ids.includes('')
+              ? '请为每个输入选择 m/z 清单'
+              : !combination.name.trim() || !combination.expression.trim()
+                ? '请填写表达式与新清单名称'
+                : store.busy || props.active
+                  ? '当前有任务运行'
+                  : ''
           "
           @click="combine"
         >

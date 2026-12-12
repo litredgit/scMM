@@ -23,9 +23,13 @@ const reads = useReadScope(() => [
 watch(
   () => [props.views, store.project?.path, store.current?.revision],
   async () => {
-    if (props.views || !store.project) return
-    const value = await store.read<IonInfo>(ionPath('info'))
-    if (value) info.value = value
+    if (props.views || !store.project) {
+      if (!store.project) info.value = undefined
+      return
+    }
+    const accept = reads.begin()
+    const value = await store.read<IonInfo>(ionPath('info'), undefined, accept)
+    if (value && accept()) info.value = value
   },
   { immediate: true },
 )

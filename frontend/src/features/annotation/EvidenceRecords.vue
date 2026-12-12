@@ -151,7 +151,8 @@ watch(
   () => {
     if (route.path === '/annotation/evidence' && typeof route.query.record === 'string') {
       key.value = route.query.record
-      rowIndex.value = typeof route.query.row === 'string' ? Number(route.query.row) : null
+      const parsedRow = typeof route.query.row === 'string' ? Number(route.query.row) : NaN
+      rowIndex.value = Number.isFinite(parsedRow) ? parsedRow : null
     }
   },
   { immediate: true },
@@ -290,9 +291,14 @@ function download() {
   )
 }
 type PeakSpectrum = { peaks: [number, number][] }
-const fragments = computed<Record<string, unknown>[]>(() =>
-  selected.value ? JSON.parse(selected.value.fragments_json) : [],
-)
+const fragments = computed<Record<string, unknown>[]>(() => {
+  if (!selected.value) return []
+  try {
+    return JSON.parse(selected.value.fragments_json)
+  } catch {
+    return []
+  }
+})
 const fragmentPlot = computed<Figure | undefined>(() => {
   const match = selected.value
   const meta = record.value?.figure?.layout.meta as

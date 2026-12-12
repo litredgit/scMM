@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { ionPath, type IonView } from '../../api/ions'
+import { base64File } from '../../api/moduleExchange'
 import { openWorkspaceCsv } from '../../api/csvExport'
 import DataTableView from '../../components/DataTable.vue'
 import DataViewSelector from './DataViewSelector.vue'
@@ -23,6 +24,21 @@ const replicateKey = ref('sample_id'),
   replicateGroup = ref(''),
   replicateLayer = ref(''),
   replicateStatistic = ref('mean')
+watch(
+  () => store.project?.path,
+  () => {
+    availabilityView.value = ''
+    availabilityIds.value = ''
+    availability.value = undefined
+    comparison.value = ''
+    compareResult.value = undefined
+    sharedFactors.value = '{}'
+    replicateGroup.value = ''
+    mergeViews.value = []
+    mergeAlignments.value = '[]'
+    representation.value = undefined
+  },
+)
 watch(
   () => [store.project?.path, info.value?.active_branch_id, info.value?.active_layers],
   () => {
@@ -86,17 +102,16 @@ watch(
   },
 )
 async function importFile(event: Event) {
-  const file = (event.target as HTMLInputElement).files?.[0]
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
   if (!file) return
   if (file.size > 75_000_000) {
     store.error = '导入文件超过网页 75 MB 工程上限。'
     return
   }
-  const bytes = new Uint8Array(await file.arrayBuffer())
-  let binary = ''
-  for (let i = 0; i < bytes.length; i += 8192)
-    binary += String.fromCharCode(...bytes.subarray(i, i + 8192))
-  await command('import', { kind: importKind.value, content_base64: btoa(binary) })
+  const content_base64 = await base64File(file)
+  await command('import', { kind: importKind.value, content_base64 })
 }
 async function compare() {
   compareResult.value = await store.command<Record<string, unknown>>(ionPath('compare'), {
@@ -227,7 +242,13 @@ function label(view: IonView) {
                 <option value="variables">固定变量，选择共同可量化细胞</option>
               </select></label
             >
-            <label>变量编号（留空使用全部变量）<textarea v-model="availabilityIds" /></label>
+            <label
+              >{{
+                availabilityAxis === 'cells'
+                  ? '细胞编号（留空使用全部细胞）'
+                  : '变量编号（留空使用全部变量）'
+              }}<textarea v-model="availabilityIds" />
+            </label>
             <div class="actions">
               <button
                 class="preview"
@@ -306,7 +327,10 @@ function label(view: IonView) {
           <button class="preview" :disabled="store.busy" @click="safely(compare)">
             比较已有结果
           </button>
-          <pre v-if="compareResult">{{ JSON.stringify(compareResult, null, 2) }}</pre>
+          <details v-if="compareResult">
+            <summary>原始比较结果 JSON</summary>
+            <pre>{{ JSON.stringify(compareResult, null, 2) }}</pre>
+          </details>
           <div class="field-grid">
             <label>生物重复字段<input v-model="replicateKey" /></label
             ><label>分组字段（可选）<input v-model="replicateGroup" /></label>

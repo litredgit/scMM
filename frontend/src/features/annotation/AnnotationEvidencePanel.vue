@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { useWorkspace } from '../../../stores/workspace'
-import { useAnnotationSource } from '../../annotation/useAnnotationSource'
-import EvidenceRecords from '../../annotation/EvidenceRecords.vue'
-import type { DataTable, Figure } from '../../../api/types'
-import DataTableView from '../../../components/DataTable.vue'
-import { useViewState } from '../../../api/viewState'
+import { useWorkspace } from '../../stores/workspace'
+import { useAnnotationSource } from './useAnnotationSource'
+import EvidenceRecords from './EvidenceRecords.vue'
+import type { DataTable, Figure } from '../../api/types'
+import DataTableView from '../../components/DataTable.vue'
+import { useViewState } from '../../api/viewState'
 const store = useWorkspace()
 const { source, sourceId } = useAnnotationSource()
 const view = ref<'table' | 'msms'>('table')
@@ -75,6 +75,9 @@ watch(
     preview.value = undefined
     newest.value = ''
     acquisitionSample.value = ''
+    content.value = ''
+    measured.value = ''
+    library.value = ''
   },
 )
 watch(
@@ -111,7 +114,9 @@ watch(
   },
 )
 async function file(event: Event, type: 'content' | 'measured' | 'library') {
-  const selected = (event.target as HTMLInputElement).files?.[0]
+  const input = event.target as HTMLInputElement
+  const selected = input.files?.[0]
+  input.value = ''
   if (!selected) return
   const text = await selected.text()
   if (type === 'content') content.value = text
@@ -123,9 +128,12 @@ function annotationOptions() {
     mappingText.value
       .split('\n')
       .filter((v) => v.trim())
-      .map((v) => {
+      .flatMap((v) => {
         const index = v.indexOf('=')
-        return [v.slice(0, index).trim(), v.slice(index + 1).trim()]
+        if (index <= 0) return []
+        const key = v.slice(0, index).trim()
+        const value = v.slice(index + 1).trim()
+        return key && value ? [[key, value]] : []
       }),
   )
   return {
@@ -448,9 +456,5 @@ useViewState('annotation_evidence', {
 .evidence-fields label {
   min-width: 0;
   gap: 4px;
-}
-.evidence-input button[aria-pressed='true'] {
-  background: #e4f2f4;
-  border-color: var(--teal);
 }
 </style>

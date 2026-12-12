@@ -357,7 +357,7 @@ async function exportH5ad() {
             下载图形 JSON
           </button>
         </div>
-        <PlotView v-if="figure" :figure="figure" :name="figureKey" />
+        <PlotView v-if="figure" :key="figureKey" :figure="figure" :name="figureKey" />
       </template>
     </div>
     <details class="card">

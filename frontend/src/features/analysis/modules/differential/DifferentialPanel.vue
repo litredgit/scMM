@@ -54,7 +54,7 @@ const violinStale = computed(() => {
 </script>
 <template>
   <div>
-    <div class="card">
+    <div class="card analysis-module-split">
       <CalculationPanel :has-result="has('differential') || has('markers')">
         <h2>比较输入</h2>
         <div class="field-grid">
@@ -98,8 +98,8 @@ const violinStale = computed(() => {
               v-model="diff.method"
               :disabled="store.busy"
             >
-              <option>mannwhitney</option>
-              <option>welch</option>
+              <option value="mannwhitney">Mann-Whitney U 秩和检验</option>
+              <option value="welch">Welch t（不等方差）</option>
               <option value="ttest">Student t（等方差）</option>
             </select></label
           >
@@ -140,137 +140,137 @@ const violinStale = computed(() => {
           </button>
         </div>
       </CalculationPanel>
-    </div>
-    <div class="card">
-      <h2>两组差异与火山图</h2>
-      <details>
-        <summary>
-          比较与检验说明 · {{ displayName(diff.group_a) }} 对 {{ displayName(diff.group_b) }}
-        </summary>
-        <p class="result-context">
-          比较 {{ displayName(diff.group_a) || '待选 A 组' }} 与
-          {{ displayName(diff.group_b) || '待选 B 组' }}；正 log₂FC 表示前者更高。<br />
-          ① 计算全部特征差异并自动绘制火山图 → ② 选择特征 → ③ 绘制小提琴图。
-        </p>
-        <p class="muted">
-          当前数据层：{{ diff.layer ? displayName(diff.layer) : '当前矩阵' }}；检验：{{
-            methodLabel
-          }}；对检验可估计的全部特征进行 BH-FDR 校正。
-        </p>
-      </details>
-      <div class="actions">
-        <button
-          class="preview"
-          v-if="has('differential')"
-          :disabled="store.busy"
-          @click="loadResult('differential')"
-        >
-          读取差异报告
-        </button>
-      </div>
-      <p v-if="!has('differential')" class="muted">
-        运行两组比较后生成火山图；若仅绘图失败，可单独重试。
-      </p>
-      <template v-if="has('differential')">
-        <p class="muted">细胞级探索；正 log₂FC 表示前者更高。</p>
+      <div class="analysis-visualization">
+        <h2>两组差异与火山图</h2>
         <details>
-          <summary>火山图显示 · 阈值与标签</summary>
-          <div class="field-grid">
-            <label
-              ><FieldLabel name="FDR threshold" /><input
-                aria-label="FDR threshold"
-                v-model.number="volcano.fdr"
-                type="number"
-                min="0"
-                max="1"
-                step="any" /></label
-            ><label
-              ><FieldLabel name="abs(log2FC)" /><input
-                aria-label="abs(log2FC)"
-                v-model.number="volcano.fold_change"
-                type="number"
-                min="0"
-                step="any" /></label
-            ><label
-              ><FieldLabel name="Label count" /><input
-                aria-label="Label count"
-                v-model.number="volcano.labels"
-                type="number"
-                min="0"
-                max="100" /></label
-            ><label
-              ><FieldLabel name="Label order" /><select
-                aria-label="Label order"
-                v-model="volcano.order"
-              >
-                <option>fdr</option>
-                <option>effect</option>
-                <option>p_value</option>
-                <option>intensity</option>
-              </select></label
-            >
-          </div>
-          <button class="primary" :disabled="store.busy" @click="draw('volcano')">
-            更新火山图
-          </button>
-          <label class="inline-check">
-            <input v-model="volcano.label_selected" type="checkbox" />标注已选特征
-          </label>
+          <summary>
+            比较与检验说明 · {{ displayName(diff.group_a) }} 对 {{ displayName(diff.group_b) }}
+          </summary>
+          <p class="result-context">
+            比较 {{ displayName(diff.group_a) || '待选 A 组' }} 与
+            {{ displayName(diff.group_b) || '待选 B 组' }}；正 log₂FC 表示前者更高。<br />
+            ① 计算全部特征差异并自动绘制火山图 → ② 选择特征 → ③ 绘制小提琴图。
+          </p>
+          <p class="muted">
+            当前数据层：{{ diff.layer ? displayName(diff.layer) : '当前矩阵' }}；检验：{{
+              methodLabel
+            }}；对检验可估计的全部特征进行 BH-FDR 校正。
+          </p>
         </details>
-        <PlotView
-          v-if="figures.volcano && tab === 'differential'"
-          :figure="figures.volcano"
-          :legend="legend"
-          name="volcano"
-          @select="toggleFeature"
-        />
-        <p v-if="volcanoExcluded?.total" role="status">
-          火山图未显示 {{ volcanoExcluded.total }} 个特征。缺少有限 log₂FC 的有
-          {{ volcanoExcluded.missing_effect }} 个，缺少有效 FDR 的有
-          {{ volcanoExcluded.missing_fdr }} 个。可在结果表查看这些特征。
-        </p>
-        <p class="muted">调整阈值或标签后点击“更新火山图”；仅更新显示，不重新进行检验。</p>
-        <FeaturePicker v-model="selectedFeatures" />
-        <PlotScope
-          v-model="plotScope"
-          :observations="info?.observations ?? {}"
-          :disabled="store.busy"
-        />
-        <p class="muted">
-          小提琴图可筛选展示范围，检验与全局 FDR 沿用原比较；火山图使用完整比较结果。
-        </p>
-        <div class="check-list">
-          <label
-            ><input
-              v-model="hideZero"
-              type="checkbox"
-              aria-label="仅显示时隐藏零值" />仅显示时隐藏零值
-            <HelpTip
-              label="隐藏零值"
-              text="只从小提琴图显示中排除零值，不修改矩阵，也不重新计算检验或 FDR。"
-          /></label>
+        <div class="actions">
+          <button
+            class="preview"
+            v-if="has('differential')"
+            :disabled="store.busy"
+            @click="loadResult('differential')"
+          >
+            读取差异报告
+          </button>
         </div>
-        <button
-          class="primary"
-          :disabled="store.busy || !selectedFeatures.length"
-          @click="draw('violin')"
-        >
-          绘制小提琴图
-        </button>
-        <p v-if="violinStale && selectedFeatures.length" role="status">
-          选择或显示设置已变更，点击“绘制小提琴图”更新。
+        <p v-if="!has('differential')" class="muted">
+          运行两组比较后生成火山图；若仅绘图失败，可单独重试。
         </p>
-        <PlotView
-          v-if="figures.violin && tab === 'differential'"
-          :figure="figures.violin"
-          :legend="legend"
-          name="violin"
-        />
-        <p class="muted">特征选择和隐藏零值不重新检验，两图共享同一份全特征 FDR。</p></template
-      >
-      <ResultTable name="differential" heading />
-      <FeaturePicker v-if="!has('differential')" v-model="selectedFeatures" />
-      <GroupComparison />
+        <template v-if="has('differential')">
+          <p class="muted">细胞级探索；正 log₂FC 表示前者更高。</p>
+          <details>
+            <summary>火山图显示 · 阈值与标签</summary>
+            <div class="field-grid">
+              <label
+                ><FieldLabel name="FDR threshold" /><input
+                  aria-label="FDR threshold"
+                  v-model.number="volcano.fdr"
+                  type="number"
+                  min="0"
+                  max="1"
+                  step="any" /></label
+              ><label
+                ><FieldLabel name="abs(log2FC)" /><input
+                  aria-label="abs(log2FC)"
+                  v-model.number="volcano.fold_change"
+                  type="number"
+                  min="0"
+                  step="any" /></label
+              ><label
+                ><FieldLabel name="Label count" /><input
+                  aria-label="Label count"
+                  v-model.number="volcano.labels"
+                  type="number"
+                  min="0"
+                  max="100" /></label
+              ><label
+                ><FieldLabel name="Label order" /><select
+                  aria-label="Label order"
+                  v-model="volcano.order"
+                >
+                  <option value="fdr">FDR 显著性</option>
+                  <option value="effect">效应量 |log₂FC|</option>
+                  <option value="p_value">原始 p 值</option>
+                  <option value="intensity">平均强度</option>
+                </select></label
+              >
+            </div>
+            <button class="primary" :disabled="store.busy" @click="draw('volcano')">
+              更新火山图
+            </button>
+            <label class="inline-check">
+              <input v-model="volcano.label_selected" type="checkbox" />标注已选特征
+            </label>
+          </details>
+          <PlotView
+            v-if="figures.volcano && tab === 'differential'"
+            :figure="figures.volcano"
+            :legend="legend"
+            name="volcano"
+            @select="toggleFeature"
+          />
+          <p v-if="volcanoExcluded?.total" role="status">
+            火山图未显示 {{ volcanoExcluded.total }} 个特征。缺少有限 log₂FC 的有
+            {{ volcanoExcluded.missing_effect }} 个，缺少有效 FDR 的有
+            {{ volcanoExcluded.missing_fdr }} 个。可在结果表查看这些特征。
+          </p>
+          <p class="muted">调整阈值或标签后点击“更新火山图”；仅更新显示，不重新进行检验。</p>
+          <FeaturePicker v-model="selectedFeatures" />
+          <PlotScope
+            v-model="plotScope"
+            :observations="info?.observations ?? {}"
+            :disabled="store.busy"
+          />
+          <p class="muted">
+            小提琴图可筛选展示范围，检验与全局 FDR 沿用原比较；火山图使用完整比较结果。
+          </p>
+          <div class="check-list">
+            <label
+              ><input
+                v-model="hideZero"
+                type="checkbox"
+                aria-label="仅显示时隐藏零值" />仅显示时隐藏零值
+              <HelpTip
+                label="隐藏零值"
+                text="只从小提琴图显示中排除零值，不修改矩阵，也不重新计算检验或 FDR。"
+            /></label>
+          </div>
+          <button
+            class="primary"
+            :disabled="store.busy || !selectedFeatures.length"
+            @click="draw('violin')"
+          >
+            绘制小提琴图
+          </button>
+          <p v-if="violinStale && selectedFeatures.length" role="status">
+            选择或显示设置已变更，点击“绘制小提琴图”更新。
+          </p>
+          <PlotView
+            v-if="figures.violin && tab === 'differential'"
+            :figure="figures.violin"
+            :legend="legend"
+            name="violin"
+          />
+          <p class="muted">特征选择和隐藏零值不重新检验，两图共享同一份全特征 FDR。</p></template
+        >
+        <ResultTable name="differential" heading />
+        <FeaturePicker v-if="!has('differential')" v-model="selectedFeatures" />
+        <GroupComparison />
+      </div>
     </div>
     <div class="card">
       <h2>各组差异 Marker</h2>

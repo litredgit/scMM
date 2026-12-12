@@ -22,7 +22,6 @@ const store = useWorkspace()
 const auth = useAuth()
 const route = useRoute()
 const router = useRouter()
-const navigationOpen = ref(false)
 const assistantOpen = ref(false)
 const standalone = computed(() => ['/admin/monitor', '/account'].includes(route.path))
 let presence: ReturnType<typeof startPresence> | undefined
@@ -41,6 +40,10 @@ watch(
   () => (auth.user && !auth.user.must_change ? auth.user.id : null),
   (identity) => {
     if (identity) void connect()
+    else {
+      workspaceUser = ''
+      store.reset()
+    }
   },
 )
 async function logout() {
@@ -144,7 +147,6 @@ watch(
   () => route.path,
   () => {
     if (activeModule.value) expandedModule.value = activeModule.value.key
-    navigationOpen.value = false
   },
   { immediate: true },
 )
@@ -155,8 +157,14 @@ const taskReads = useReadScope(() => [
   store.project?.path,
   store.current?.revision,
 ])
-async function refreshTasks() {
+let lastIdleTaskPoll = 0
+async function refreshTasks(force = false) {
   if (standalone.value || store.busy || !store.project) return
+  const hasActive = !!(ionTask.value || previewTask.value || activeBatch.value)
+  const now = Date.now()
+  if (!force && !hasActive && route.path !== '/extraction' && now - lastIdleTaskPoll < 10_000)
+    return
+  lastIdleTaskPoll = now
   const accept = taskReads.begin()
   const [tasks] = await Promise.all([
     store.read<{ ion: Pick<IonTask, 'id' | 'status'> | null; preview: Job | null }>(
@@ -164,15 +172,27 @@ async function refreshTasks() {
       undefined,
       accept,
     ),
-    route.path === '/extraction' ? undefined : store.refreshBatches(),
+    route.path === '/extraction' || (!force && !hasActive && store.batches !== null)
+      ? undefined
+      : store.refreshBatches(),
   ])
   if (!accept()) return
   ionTask.value = tasks?.ion ?? undefined
   previewTask.value = tasks?.preview ?? undefined
 }
-const workflowPolling = serialPolling(refreshTasks, 2000, (cause) => {
-  store.error = cause instanceof Error ? cause.message : String(cause)
-})
+const workflowPolling = serialPolling(
+  () => refreshTasks(false),
+  2000,
+  (cause) => {
+    store.error = cause instanceof Error ? cause.message : String(cause)
+  },
+)
+watch(
+  () => [store.current?.revision, store.project?.path],
+  () => {
+    if (!standalone.value && store.project) void refreshTasks(true)
+  },
+)
 watch(
   () => store.project?.path,
   () => {
@@ -348,6 +368,17 @@ const viewGeneration = ref(0)
 const viewScope = computed(() =>
   JSON.stringify([auth.user?.id, store.current?.workspace_id, store.project?.path]),
 )
+watch(viewScope, (next, prev) => {
+  if (!prev) return
+  const [prevUser, prevWs, prevProject] = JSON.parse(prev) as [string?, string?, string?]
+  const [nextUser, nextWs, nextProject] = JSON.parse(next) as [string?, string?, string?]
+  if (
+    (prevUser && prevUser !== nextUser) ||
+    (prevWs && prevWs !== nextWs) ||
+    (prevProject && prevProject !== nextProject)
+  )
+    viewGeneration.value++
+})
 const globalRoutes = ['/projects', '/account', '/admin/monitor', '/parameters']
 const viewKey = computed(() =>
   globalRoutes.includes(route.path) ? route.path : route.path + viewScope.value,
@@ -378,19 +409,11 @@ async function openDiskProject() {
     :key="auth.user.id"
   >
     <a class="skip-to-content" href="#main-content">跳到工作内容</a>
-    <aside class="sidebar" :class="{ 'navigation-open': navigationOpen }">
+    <aside class="sidebar">
       <RouterLink to="/projects" class="brand" aria-label="scMM 项目首页">
         <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
         <span>scMM<small>单细胞质谱工作台</small></span>
       </RouterLink>
-      <button
-        class="mobile-nav-toggle"
-        :aria-expanded="navigationOpen"
-        aria-controls="workflow-menu"
-        @click="navigationOpen = !navigationOpen"
-      >
-        {{ navigationOpen ? '收起导航' : '流程与账号' }}
-      </button>
       <p class="nav-caption">工作流程</p>
       <nav id="workflow-menu" aria-label="工作流程">
         <RouterLink to="/projects" class="nav-home">
@@ -653,7 +676,7 @@ async function openDiskProject() {
 }
 .workspace-notice {
   position: fixed;
-  z-index: 45;
+  z-index: var(--z-notice);
   right: 24px;
   bottom: 18px;
   width: max-content;
@@ -662,6 +685,9 @@ async function openDiskProject() {
   padding: 8px 10px 8px 14px;
   box-shadow: var(--shadow-raised);
   pointer-events: none;
+}
+.assistant-expanded .workspace-notice {
+  right: 460px;
 }
 .workspace-notice > button {
   min-height: 26px;

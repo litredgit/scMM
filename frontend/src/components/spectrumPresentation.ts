@@ -1,5 +1,7 @@
 import type { Figure } from '../api/types'
 import { applyViewport } from './plotViewport'
+import { measureContext, niceTicks, spectrumVector } from './spectrumVectors'
+export { spectrumVector }
 
 export interface SpectrumSettings {
   relative: boolean
@@ -100,33 +102,6 @@ function qualAxis(base: Record<string, unknown> | undefined, extras: Record<stri
   }
 }
 
-/** Plotly 6 transports NumPy vectors as little-endian base64 typed arrays. */
-export function spectrumVector(value: unknown): unknown[] | undefined {
-  if (Array.isArray(value)) return value
-  if (!value || typeof value !== 'object') return
-  const encoded = value as { dtype?: string; bdata?: string }
-  if (!encoded.dtype || !encoded.bdata) return
-  const readers: Record<string, [number, (data: DataView, offset: number) => number]> = {
-    f8: [8, (data, offset) => data.getFloat64(offset, true)],
-    f4: [4, (data, offset) => data.getFloat32(offset, true)],
-    i4: [4, (data, offset) => data.getInt32(offset, true)],
-    u4: [4, (data, offset) => data.getUint32(offset, true)],
-    i2: [2, (data, offset) => data.getInt16(offset, true)],
-    u2: [2, (data, offset) => data.getUint16(offset, true)],
-    i1: [1, (data, offset) => data.getInt8(offset)],
-    u1: [1, (data, offset) => data.getUint8(offset)],
-  }
-  const reader = readers[encoded.dtype.replace(/^[<=>]/, '')]
-  if (!reader) return
-  const decoded = atob(encoded.bdata)
-  const bytes = Uint8Array.from(decoded, (character) => character.charCodeAt(0))
-  if (bytes.length % reader[0]) return
-  const data = new DataView(bytes.buffer)
-  return Array.from({ length: bytes.length / reader[0] }, (_, index) =>
-    reader[1](data, index * reader[0]),
-  )
-}
-
 /** Transform a disposable display copy. Source tables and the scientific inputs stay intact. */
 export function spectrumPresentation(
   figure: Figure,
@@ -165,6 +140,7 @@ export function spectrumPresentation(
     let base = 0
     let hasNegative = false
     for (const trace of traces) {
+      if (!visibleTrace(trace)) continue
       for (const y of (Array.isArray(trace.y) ? trace.y : []) as unknown[]) {
         if (typeof y === 'number' && Number.isFinite(y)) {
           if (y < 0) hasNegative = true
@@ -313,12 +289,14 @@ export function spectrumPresentation(
       }
       if (key === 'xaxis' && Number.isFinite(low) && Number.isFinite(high))
         primaryRange = [low, high]
+      const isMinutes = /\(min(?:[;)]|$)/i.test(text)
+      const divisor = isMinutes ? 1 : 60
       const ticks = Number.isFinite(low)
-        ? Array.from({ length: 6 }, (_, i) => low + ((high - low) * i) / 5)
+        ? niceTicks(low / divisor, high / divisor).map((v) => v * divisor)
         : []
       const tickDecimals = Math.min(
         6,
-        Math.max(1, 1 - Math.floor(Math.log10(Math.max((high - low) / 300, 1e-6)))),
+        Math.max(1, 1 - Math.floor(Math.log10(Math.max((high - low) / (divisor * 5), 1e-6)))),
       )
       figure.layout[key] = qualAxis(axis, {
         title: {
@@ -327,9 +305,7 @@ export function spectrumPresentation(
         },
         tickmode: 'array',
         tickvals: ticks,
-        ticktext: ticks.map((x) =>
-          (x / (/\(min(?:[;)]|$)/i.test(text) ? 1 : 60)).toFixed(tickDecimals),
-        ),
+        ticktext: ticks.map((x) => (x / divisor).toFixed(tickDecimals)),
       })
     }
     const activeRange =
@@ -377,7 +353,9 @@ export function spectrumPresentation(
     figure.layout.annotations = existingAnnotations
     return figure
   }
-  const decimals = 4
+  const decimals = Number.isInteger(settings.decimals)
+    ? Math.max(0, Math.min(6, settings.decimals))
+    : 4
   const threshold = Number.isFinite(settings.threshold)
     ? Math.max(0, Math.min(100, settings.threshold))
     : 1
@@ -403,6 +381,7 @@ export function spectrumPresentation(
   let traceBase = 0
   let hasNegative = false
   for (const trace of traces) {
+    if (!visibleTrace(trace)) continue
     const ys = Array.isArray(trace.y) ? trace.y : []
     for (const y of ys) {
       if (typeof y === 'number' && Number.isFinite(y)) {
@@ -410,9 +389,11 @@ export function spectrumPresentation(
       }
     }
   }
-  for (const trace of observed)
+  for (const trace of observed) {
+    if (!visibleTrace(trace)) continue
     for (const y of (Array.isArray(trace.y) ? trace.y : []) as unknown[])
       if (typeof y === 'number' && Number.isFinite(y)) traceBase = Math.max(traceBase, Math.abs(y))
+  }
   const nlBase =
     typeof meta.nl_value === 'number' && Number.isFinite(meta.nl_value) && meta.nl_value > 0
       ? meta.nl_value
@@ -491,7 +472,10 @@ export function spectrumPresentation(
     (figure.layout.yaxis as Record<string, unknown>).range = [-108, 108]
   const labelsProvided = traces.some(
     (trace) =>
-      visibleTrace(trace) && String(trace.mode).includes('text') && Array.isArray(trace.text),
+      visibleTrace(trace) &&
+      String(trace.mode).includes('text') &&
+      Array.isArray(trace.text) &&
+      !(trace.meta as Record<string, unknown> | undefined)?.annotation_role,
   )
   const panels = new Map<
     string,
@@ -550,7 +534,11 @@ export function spectrumPresentation(
       String(trace.mode).includes('lines') &&
       (trace.meta as Record<string, unknown> | undefined)?.spectrum_role !== 'reference'
     if (observedLine) {
-      trace.line = { color: '#000000', width: 1, ...(trace.line as object) }
+      const existingLine = (trace.line ?? {}) as Record<string, unknown>
+      const role = (trace.meta as Record<string, unknown> | undefined)?.annotation_role
+      trace.line = role
+        ? { width: 1, ...existingLine }
+        : { ...existingLine, color: '#000000', width: 1 }
     }
     if (observedLine && visibleTrace(trace)) {
       const xref = String(trace.xaxis ?? 'x')
@@ -566,8 +554,7 @@ export function spectrumPresentation(
           typeof mass !== 'number' ||
           !Number.isFinite(v) ||
           !Number.isFinite(mass) ||
-          v <= 0 ||
-          v < (base * threshold) / 100
+          v <= 0
         )
           continue
         const before = y[index - 1],
@@ -654,7 +641,7 @@ export function spectrumPresentation(
     ;[yMin, yMax] = [yRange[0]!, yRange[1]!]
     const xSpan = Math.max(xMax - xMin, Number.EPSILON)
     const ySpan = Math.max(yMax - yMin, Number.EPSILON)
-    const measured = document.createElement('canvas').getContext('2d')
+    const measured = measureContext()
     type LabelBox = { left: number; right: number; top: number; bottom: number }
     const boxes: LabelBox[] = []
     if (nlLabelText) {
@@ -741,9 +728,13 @@ export function spectrumPresentation(
     for (const { xref, yref, peaks } of panels.values()) {
       const x = figure.layout[xref.replace('x', 'xaxis')] as { range?: number[] } | undefined
       const y = figure.layout[yref.replace('y', 'yaxis')] as { range?: number[] } | undefined
-      const visible = peaks.filter(({ x: mass, y: intensity }) => {
+      const inWindow = peaks.filter(({ x: mass, y: intensity }) => {
         return withinRange(mass, x?.range) && withinRange(intensity, y?.range)
       })
+      if (!inWindow.length) continue
+      const localMax = inWindow.reduce((top, peak) => Math.max(top, peak.y), 0)
+      const minHeight = (localMax * threshold) / 100
+      const visible = inWindow.filter((peak) => peak.y >= minHeight)
       if (!visible.length) continue
       const span =
         x?.range?.length === 2

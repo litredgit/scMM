@@ -1,10 +1,21 @@
 <script setup lang="ts">
-import { computed, reactive, ref } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { workspaceBlob, saveBlob } from '../../api/workspaceDownload'
 import { useWorkspace } from '../../stores/workspace'
 
 const props = defineProps<{ source: string; version: string; feature: string }>()
 const store = useWorkspace()
+const targets = ref<
+  { feature_id: string; charge?: number; start: number | null; stop: number | null }[]
+>([])
+const error = ref('')
+watch(
+  () => [store.project?.path, props.source, props.version],
+  () => {
+    targets.value = []
+    error.value = ''
+  },
+)
 const form = reactive({
   model: 'exploris_480',
   polarity: '',
@@ -22,11 +33,7 @@ const form = reactive({
   last_mass: null as number | null,
 })
 const collision = ref('')
-const targets = ref<
-  { feature_id: string; charge?: number; start: number | null; stop: number | null }[]
->([])
 const working = ref(false)
-const error = ref('')
 const hcdValues = computed(() => {
   const parts = collision.value.split(/[,，]/).map((text) => text.trim())
   if (!parts.length || parts.some((part) => !part)) return []
@@ -226,7 +233,20 @@ async function download() {
         </tr>
       </tbody>
     </table>
-    <button class="download" :disabled="!ready || working || store.busy" @click="download">
+    <button
+      class="download"
+      :disabled="!ready || working || store.busy"
+      :title="
+        !targets.length
+          ? '请至少添加一个目标特征'
+          : !ready
+            ? '请检查碰撞能量、电荷数及计划 RT 起止范围'
+            : store.busy || working
+              ? '正在生成导出包'
+              : ''
+      "
+      @click="download"
+    >
       下载靶标与参数 ZIP
     </button>
     <p v-if="error" role="alert">{{ error }}</p>

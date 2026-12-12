@@ -6,19 +6,20 @@ import ImageExportDialog from './ImageExportDialog.vue'
 import resultContract from '../features/analysis/results.contract.json'
 import { useLegendOrder } from './useLegendOrder'
 import { useViewState, restoringViews } from '../api/viewState'
-import { applyLegend, copyFigure, plotChartKey, plotHeight } from './plotPresentation'
+import { copyFigure, plotChartKey, plotHeight } from './plotPresentation'
 import {
   isChromatogram,
   isMassSpectrum,
   spectrumPresentation,
+  spectrumVector,
   type SpectrumSettings,
 } from './spectrumPresentation'
 import { systemPlotText } from './systemPlotText'
 import { useWorkspace } from '../stores/workspace'
 import type { Figure } from '../api/types'
 import { openCsvExport } from '../api/csvExport'
-import { workspaceBlob } from '../api/workspaceDownload'
-import { pngWithDpi, type ImageFormat } from './plotExport'
+import type { ImageFormat } from './plotExport'
+import { exportFigureRequest, figureIdentity, renderPlotImageExport } from './plotImageExport'
 const props = withDefaults(
   defineProps<{
     figure: Figure
@@ -48,10 +49,16 @@ const relativeIntensityAllowed = computed(() => {
   if (intensityMissing.value) return false
   const meta = props.figure.layout.meta as Record<string, unknown> | undefined
   if (meta?.relative_intensity_allowed === false) return false
+  const traces = props.figure.data as { yaxis?: string; y?: unknown }[]
   if (chromatogram.value) {
-    const traces = props.figure.data as { yaxis?: string; y?: unknown[] }[]
     const yAxes = new Set(traces.map((t) => t.yaxis ?? 'y'))
     if (yAxes.size > 1) return false
+  }
+  for (const trace of traces) {
+    const ys = spectrumVector(trace.y) ?? (Array.isArray(trace.y) ? trace.y : [])
+    for (const y of ys) {
+      if (typeof y === 'number' && Number.isFinite(y) && y < 0) return false
+    }
   }
   return true
 })
@@ -106,6 +113,9 @@ function orderedFigure(
   full = false,
   freezeViewport = false,
   visibility = traceVisibility.value,
+  targetWidth = chartWidth.value,
+  targetHeight = chartHeight.value,
+  applySpectrum = true,
 ): Figure {
   const copy = copyFigure(labeledFigure.value)
   if (full && (copy.layout.meta as Record<string, unknown> | undefined)?.spectrum_local) {
@@ -124,11 +134,12 @@ function orderedFigure(
     }
   }
   copy.layout.legend = { ...(copy.layout.legend as object), traceorder: 'normal' }
+  if (!applySpectrum) return copy
   return spectrumPresentation(
     copy,
     spectrumSettings.value,
-    chartWidth.value,
-    chartHeight.value,
+    targetWidth,
+    targetHeight,
     position.value,
     view,
     freezeViewport,
@@ -260,6 +271,7 @@ function focusMz(mz: number) {
     'xaxis.range': [mz - width, mz + width],
     'xaxis.autorange': false,
   }
+  emit('viewport', viewport.value)
   void renderer.retry()
 }
 defineExpose({ focusMz })
@@ -286,6 +298,7 @@ function spectrumView(action: 'reset' | 'back' | 'y-in' | 'y-out') {
       'yaxis.autorange': false,
     }
   }
+  emit('viewport', viewport.value)
   void renderer.retry()
 }
 function paperPreset() {
@@ -384,6 +397,8 @@ watch(
   (value) => {
     if (!value || !Object.keys(value).length) return
     const next = { ...viewport.value, ...value }
+    if (next['xaxis.autorange'] === true) delete next['xaxis.range']
+    if (next['yaxis.autorange'] === true) delete next['yaxis.range']
     if (JSON.stringify(next) !== JSON.stringify(viewport.value)) {
       viewport.value = next
       void renderer.retry()
@@ -426,45 +441,17 @@ const imageSettings = computed(() =>
     legendItems.value,
   ]),
 )
-function figureIdentity(figure: Figure) {
-  const metadata = (figure.layout.meta ?? {}) as Record<string, unknown>
-  const keys = [
-    'dataset_token',
-    'result_name',
-    'result_identity',
-    'result_identity_valid',
-    'sample_id',
-    'input_identity',
-    'annotation_source',
-    'annotation_source_identity',
-    'annotation_catalog_revision',
-    'annotation_grouping_version',
-    'lipid_version',
-    'lipid_review_revision',
-    'time_result_key',
-    'time_result_identity',
-    'time_plot_inputs',
-    'method_result',
-    'method_result_identity',
-    'batch_spectrum',
-    'candidate_annotation_version',
-    'parameters',
-  ]
-  return Object.fromEntries(
-    keys.filter((key) => Object.hasOwn(metadata, key)).map((key) => [key, metadata[key]]),
-  )
-}
-function exportRequest(
-  path: string,
-  body: Record<string, unknown>,
-  source: ReturnType<typeof captureSource>,
-  signal?: AbortSignal,
-) {
-  return workspaceBlob('/figures/' + path, { ...source, method: 'POST', body, signal })
-}
 function plotData() {
   const source = captureSource()
-  const figure = orderedFigure()
+  const figure = orderedFigure(
+    {},
+    false,
+    false,
+    traceVisibility.value,
+    chartWidth.value,
+    chartHeight.value,
+    false,
+  )
   const identity = figureIdentity(figure)
   figure.layout.meta = {
     ...(figure.layout.meta as object),
@@ -493,8 +480,8 @@ function plotData() {
     filename: (filename.value || props.name) + '-data.zip',
     archive: true,
     isCurrent: source.isCurrent,
-    load: (_, signal) => exportRequest('data', { figure }, source, signal),
-    verify: () => exportRequest('check', { metadata: identity }, source),
+    load: (_, signal) => exportFigureRequest('data', { figure }, source, signal),
+    verify: () => exportFigureRequest('check', { metadata: identity }, source),
   })
 }
 function openImage() {
@@ -506,180 +493,34 @@ function openImage() {
 function currentImage() {
   return imageSource.value?.isCurrent() === true
 }
-async function image(format: ImageFormat, signal: AbortSignal) {
+function image(format: ImageFormat, signal: AbortSignal) {
   const plotly = renderer.plotly()
   const requestSource = imageSource.value
   if (!plotly || !requestSource) throw new Error('图形尚未渲染完成。')
-  const temporary = document.createElement('div')
-  temporary.style.cssText = 'position:absolute;left:-100000px;top:0'
-  document.body.appendChild(temporary)
-  try {
-    if (
-      ![
-        widthMm.value,
-        heightMm.value,
-        dpi.value,
-        fontPt.value,
-        pointOpacity.value,
-        lineWidth.value,
-      ].every(Number.isFinite) ||
-      lineWidth.value < 0.2 ||
-      lineWidth.value > 5 ||
-      pointOpacity.value < 0.1 ||
-      pointOpacity.value > 1 ||
-      widthMm.value < 20 ||
-      widthMm.value > 600 ||
-      heightMm.value < 20 ||
-      heightMm.value > 600 ||
-      dpi.value < 72 ||
-      dpi.value > 2400 ||
-      fontPt.value < 4.5 ||
-      fontPt.value > 24
-    )
-      throw new Error('请检查成图尺寸、字号和 DPI。')
-    const width = (widthMm.value * 96) / 25.4,
-      height = (heightMm.value * 96) / 25.4
-    if (format === 'png' && width * height * (dpi.value / 96) ** 2 > 60_000_000)
-      throw new Error('成图像素过多，请减小尺寸或 DPI。')
-    const currentView = exportRange.value === 'current'
-    const copy = orderedFigure(
-      currentView ? exportViewport.value : {},
-      !currentView,
-      currentView,
-      exportVisibility.value,
-    )
-    const identity = figureIdentity(copy)
-    for (const trace of copy.data as Record<string, unknown>[])
-      if (trace.type === 'scattergl') trace.type = 'scatter'
-    const font = {
-      family: preset.value.startsWith('cell-') ? 'Arial' : fontFamily.value,
-      size: (fontPt.value * 96) / 72,
-      color: '#111111',
-    }
-    const background = transparent.value && format !== 'pdf' ? 'rgba(0,0,0,0)' : 'white'
-    copy.layout = {
-      ...copy.layout,
-      width,
-      height,
-      autosize: false,
-      paper_bgcolor: background,
-      plot_bgcolor: background,
-      font,
-      margin: { l: 50, r: 25, t: 30, b: 45 },
-      legend: { font },
-      title: {
-        text:
-          typeof copy.layout.title === 'string'
-            ? copy.layout.title
-            : (copy.layout.title as { text?: string })?.text,
-        font,
-      },
-    }
-    for (const [name, value] of Object.entries(copy.layout))
-      if (/^[xy]axis\d*$/.test(name) && value && typeof value === 'object') {
-        const axis = value as Record<string, unknown>
-        axis.tickfont = font
-        const original = (axis.title as { text?: string })?.text
-        axis.title = {
-          ...(axis.title as object),
-          text: (name.startsWith('x') ? exportX.value : exportY.value) || String(original ?? ''),
-          font,
-        }
-        Object.assign(axis, {
-          showgrid: false,
-          zeroline: false,
-          showline: true,
-          linecolor: '#111111',
-          linewidth: (lineWidth.value * 96) / 72,
-          ticks: 'outside',
-          tickwidth: (lineWidth.value * 96) / 72,
-        })
-        axis.automargin = true
-      }
-    const titleText = (copy.layout.title as { text?: string })?.text
-    copy.layout.title = {
-      ...(copy.layout.title as object),
-      text: includeTitle.value ? exportTitle.value || String(titleText ?? '') : '',
-    }
-    applyLegend(copy, position.value)
-    const scene = copy.layout.scene as Record<string, unknown> | undefined
-    if (scene)
-      for (const name of ['xaxis', 'yaxis', 'zaxis']) {
-        const axis = (scene[name] ??= {}) as Record<string, unknown>
-        axis.tickfont = font
-        axis.title = { ...(axis.title as object), font }
-      }
-    for (const name of Object.keys(copy.layout))
-      if (/^coloraxis\d*$/.test(name)) {
-        const axis = copy.layout[name] as Record<string, unknown>
-        axis.showscale = position.value !== 'hidden'
-        axis.colorbar = {
-          ...(axis.colorbar as object),
-          tickfont: font,
-          title: { ...((axis.colorbar as { title?: object })?.title ?? {}), font },
-        }
-      }
-    for (const trace of copy.data as Record<string, unknown>[]) {
-      const bar = trace.colorbar as Record<string, unknown> | undefined
-      if (bar)
-        trace.colorbar = {
-          ...bar,
-          tickfont: font,
-          title: {
-            ...(bar.title as object),
-            text: (bar.title as { text?: string })?.text ?? '',
-            font,
-          },
-        }
-    }
-    for (const annotation of (copy.layout.annotations ?? []) as Record<string, unknown>[])
-      annotation.font = font
-    for (const trace of copy.data as Record<string, unknown>[]) {
-      const marker = trace.marker as Record<string, unknown> | undefined
-      if (marker?.colorbar) {
-        const bar = marker.colorbar as Record<string, unknown>
-        marker.colorbar = { ...bar, tickfont: font, title: { ...(bar.title as object), font } }
-      }
-    }
-    signal.throwIfAborted()
-    await plotly.newPlot(temporary, copy.data as never, copy.layout as never, {
-      staticPlot: true,
-      displayModeBar: false,
-    })
-    signal.throwIfAborted()
-    const url = await plotly.toImage(temporary, {
-      format: format === 'png' ? 'png' : 'svg',
-      width,
-      height,
-      scale: format === 'png' ? dpi.value / 96 : 1,
-    })
-    const rendered = await (await fetch(url)).blob()
-    const blob =
-      format === 'pdf'
-        ? await exportRequest(
-            'pdf',
-            {
-              svg: await rendered.text(),
-              width_mm: widthMm.value,
-              height_mm: heightMm.value,
-              identity,
-              font_family: preset.value.startsWith('cell-') ? 'Arial' : null,
-            },
-            requestSource,
-            signal,
-          )
-        : format === 'png'
-          ? await pngWithDpi(rendered, dpi.value)
-          : rendered
-    const verify = () => exportRequest('check', { metadata: identity }, requestSource, signal)
-    if (format !== 'pdf') await verify()
-    if (preset.value.startsWith('cell-') && blob.size > 20 * 1024 * 1024)
-      throw new Error('Cell 单图文件应不超过 20 MB，请调整尺寸或分辨率。')
-    return { file: blob, preview: format === 'pdf' ? rendered : blob, verify }
-  } finally {
-    plotly.purge(temporary)
-    temporary.remove()
-  }
+  return renderPlotImageExport({
+    format,
+    signal,
+    plotly,
+    requestSource,
+    orderedFigure,
+    exportViewport: exportViewport.value,
+    exportVisibility: exportVisibility.value,
+    exportRange: exportRange.value,
+    preset: preset.value,
+    widthMm: widthMm.value,
+    heightMm: heightMm.value,
+    dpi: dpi.value,
+    fontPt: fontPt.value,
+    fontFamily: fontFamily.value,
+    lineWidth: lineWidth.value,
+    transparent: transparent.value,
+    pointOpacity: pointOpacity.value,
+    includeTitle: includeTitle.value,
+    exportTitle: exportTitle.value,
+    exportX: exportX.value,
+    exportY: exportY.value,
+    position: position.value,
+  })
 }
 </script>
 <template>
@@ -944,14 +785,14 @@ async function image(format: ImageFormat, signal: AbortSignal) {
 }
 .spectrum-label-fields {
   position: absolute;
-  right: 0;
+  left: 0;
   top: 2rem;
   background: white;
-  border: 1px solid #d8dee7;
+  border: 1px solid var(--border);
   padding: 1rem;
   min-width: 210px;
   box-shadow: 0 3px 12px #0002;
-  z-index: 10;
+  z-index: var(--z-popover-inline);
 }
 .mass-spectrum-shell > .plot-actions {
   margin: 0.75rem;

@@ -192,7 +192,11 @@ onActivated(refresh)
                 >
                   重置密码
                 </button>
-                <button :disabled="store.busy || loading" @click="update(user, false)">
+                <button
+                  :disabled="store.busy || loading || user.id === auth.user?.id"
+                  :title="user.id === auth.user?.id ? '不能停用当前登录账号' : undefined"
+                  @click="update(user, false)"
+                >
                   {{ user.active ? '停用' : '启用' }}
                 </button>
               </td>

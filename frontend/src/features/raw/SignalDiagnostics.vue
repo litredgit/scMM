@@ -126,7 +126,7 @@ async function loadSaved() {
     options.value = {
       ...initialOptions,
       ...v,
-      references: (v.references as number[]).join(','),
+      references: Array.isArray(v.references) ? (v.references as number[]).join(',') : '',
       rt_min: (v.rt_range as number[] | null)?.[0]?.toString() ?? '',
       rt_max: (v.rt_range as number[] | null)?.[1]?.toString() ?? '',
     } as typeof initialOptions
@@ -136,7 +136,13 @@ async function loadSaved() {
     hydrating = false
   }
 }
-watch(identity, () => void loadSaved(), { immediate: true })
+watch(
+  identity,
+  () => {
+    if (props.sample) void loadSaved()
+  },
+  { immediate: true },
+)
 useViewState('rawDiagnostic', { options })
 </script>
 <template>
@@ -267,7 +273,16 @@ useViewState('rawDiagnostic', { options })
         /></label>
       </div>
     </details>
-    <button class="preview" :disabled="store.busy || !ready" @click="diagnose">运行信号诊断</button>
+    <button
+      class="preview"
+      :disabled="store.busy || !ready"
+      :title="
+        !ready ? '请先打开当前样本并填写有效的基线/窗口参数' : store.busy ? '当前有任务运行' : ''
+      "
+      @click="diagnose"
+    >
+      运行信号诊断
+    </button>
     <p class="muted">
       迭代噪声估计与残差标准差不同，不作为提取
       SNR、空白对照或置信区间。秩一近似不保证全局最优。完整输入、基线、重构、残差与噪声表随图下载，表格仅预览前

@@ -102,13 +102,6 @@ const resultStates = computed(() => {
         </div>
       </div>
     </nav>
-    <label v-if="info" class="analysis-mobile field"
-      >分析功能<select aria-label="分析功能" v-model="tab">
-        <option v-for="entry in enabledModules" :key="entry.id" :value="entry.id">
-          {{ entry.name }}
-        </option>
-      </select></label
-    >
     <div class="analysis-toolbar actions" aria-label="分析视图工具">
       <div>
         <label class="field"
@@ -236,24 +229,5 @@ const resultStates = computed(() => {
 }
 .analysis-toolbar .field {
   margin: 0;
-}
-.analysis-mobile {
-  display: none;
-}
-@media (max-width: 1050px) {
-  .analysis-navigation {
-    display: none;
-  }
-
-  .analysis-mobile {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr);
-    align-items: center;
-    gap: 12px;
-    padding: 9px 12px;
-    border: 1px solid var(--border);
-    border-radius: 3px;
-    background: var(--panel-soft);
-  }
 }
 </style>

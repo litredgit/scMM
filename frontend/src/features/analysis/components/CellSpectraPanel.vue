@@ -11,14 +11,19 @@ const source = ref('matrix'),
   normalization = ref('raw'),
   mirror = ref(false),
   average = ref(false),
-  figure = shallowRef<Figure>()
+  figure = shallowRef<Figure>(),
+  stale = ref(false)
 watch(sampleInput, (sample) => {
   if (sample) source.value = 'matrix'
+})
+watch([source, normalization, mirror, average], () => {
+  if (figure.value) stale.value = true
 })
 watch(
   () => JSON.stringify(store.selectedCells),
   () => {
     figure.value = undefined
+    stale.value = false
   },
 )
 async function draw() {
@@ -30,7 +35,10 @@ async function draw() {
     mirror: mirror.value,
     average: average.value,
   })
-  if (value && selected === JSON.stringify(store.selectedCells)) figure.value = value
+  if (value && selected === JSON.stringify(store.selectedCells)) {
+    figure.value = value
+    stale.value = false
+  }
 }
 useViewState('cell-spectra', { source, normalization, mirror, average })
 </script>
@@ -78,7 +86,10 @@ useViewState('cell-spectra', { source, normalization, mirror, average })
         </select></label
       >
     </div>
-    <button class="preview" :disabled="store.busy" @click="draw">查看质谱</button
-    ><PlotView v-if="figure" :figure="figure" name="cell-spectra" />
+    <button class="preview" :disabled="store.busy" @click="draw">查看质谱</button>
+    <p v-if="stale" class="state-note" role="status">
+      谱图显示设置已变更，点击“查看质谱”更新当前图形。
+    </p>
+    <PlotView v-if="figure" :figure="figure" name="cell-spectra" />
   </div>
 </template>

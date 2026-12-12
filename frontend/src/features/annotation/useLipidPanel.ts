@@ -70,6 +70,7 @@ export function useLipidPanel(
   const annotationName = ref('')
   const syncRelated = ref(true)
   const offset = ref(0)
+  const featureOffset = ref(0)
   const relationOffset = ref(0)
   const candidateSort = ref('recommended'),
     candidateDescending = ref(false)
@@ -111,22 +112,27 @@ export function useLipidPanel(
     matched: '自动命中',
     review: '人工状态',
   }
-  watch(candidateSort, (value) => {
-    if (value === 'intensity') candidateDescending.value = true
-  })
-  watch(relationSort, (value) => {
-    if (value === 'intensity') relationDescending.value = true
-  })
+  watch(
+    candidateSort,
+    (value) => {
+      if (value === 'intensity') candidateDescending.value = true
+    },
+    { flush: 'sync' },
+  )
+  watch(
+    relationSort,
+    (value) => {
+      if (value === 'intensity') relationDescending.value = true
+    },
+    { flush: 'sync' },
+  )
   const sorting = computed(() => ({
     candidate_sort: candidateSort.value,
     candidate_descending: candidateDescending.value,
     relation_sort: relationSort.value,
     relation_descending: relationDescending.value,
   }))
-  watch(
-    [candidateSort, candidateDescending, relationSort, relationDescending],
-    () => void loadResults(true),
-  )
+  watch(sorting, () => void loadResults(true))
   const positiveDefaults = ['[M+H]+', '[M+Na]+', '[M+K]+', '[M+NH4]+']
   const options = reactive({
     mass_only: false,
@@ -168,18 +174,33 @@ export function useLipidPanel(
     include_unannotated: true,
   })
   const filters = reactive(defaultFilters())
+  const appliedFilters = reactive(defaultFilters())
+  let restoringFilters = false
+  function serializeFilters(sourceFilters: ReturnType<typeof defaultFilters>) {
+    return {
+      ...sourceFilters,
+      adducts: sourceFilters.adduct_mode === 'specified' ? [...sourceFilters.adducts] : [],
+    }
+  }
+  function commitFilters(sourceFilters = filters) {
+    Object.assign(appliedFilters, defaultFilters(), JSON.parse(JSON.stringify(sourceFilters)))
+  }
   watch(
     version,
     () => {
       isotopeId.value = ''
       isotopeFigure.value = undefined
+      restoringFilters = true
       Object.assign(filters, defaultFilters())
+      commitFilters(defaultFilters())
+      restoringFilters = false
     },
     { flush: 'sync' },
   )
   watch(
     () => filters.category,
     () => {
+      if (restoringFilters) return
       filters.main_class = ''
       filters.sub_class = ''
     },
@@ -187,6 +208,7 @@ export function useLipidPanel(
   watch(
     () => filters.main_class,
     () => {
+      if (restoringFilters) return
       filters.sub_class = ''
     },
   )
@@ -307,11 +329,14 @@ export function useLipidPanel(
     if (!version.value || !validVersion.value) return false
     if (
       info.value?.versions.find((v) => v.id === version.value)?.mass_only &&
-      filters.adduct_mode === 'strongest'
-    )
+      appliedFilters.adduct_mode === 'strongest'
+    ) {
       filters.adduct_mode = 'all'
+      appliedFilters.adduct_mode = 'all'
+    }
     if (reset) {
       offset.value = 0
+      featureOffset.value = 0
       relationOffset.value = 0
     }
     const token = ++queryGeneration
@@ -332,12 +357,10 @@ export function useLipidPanel(
         revision: store.current?.revision,
         source: source.value,
         version: selectedVersion,
-        filters: {
-          ...filters,
-          adducts: filters.adduct_mode === 'specified' ? filters.adducts : [],
-        },
+        filters: serializeFilters(appliedFilters),
         feature_id: feature.value,
         offset: offset.value,
+        feature_offset: featureOffset.value,
         relation_offset: relationOffset.value,
         sorting: sorting.value,
         limit,
@@ -365,7 +388,15 @@ export function useLipidPanel(
         })
       }
       if (value.chart_filters && Object.keys(value.chart_filters).length) {
-        Object.assign(filters, value.chart_filters)
+        restoringFilters = true
+        try {
+          Object.assign(filters, value.chart_filters)
+          commitFilters(filters)
+        } finally {
+          void Promise.resolve().then(() => {
+            restoringFilters = false
+          })
+        }
         return await loadResults(true)
       }
     }
@@ -414,16 +445,21 @@ export function useLipidPanel(
     }
   }
   async function selectFeature(id: string) {
+    featureOffset.value = 0
     if (feature.value === id) await loadResults(true)
     else feature.value = id
   }
-  watch(feature, () => void loadResults(true))
+  watch(feature, () => {
+    featureOffset.value = 0
+    void loadResults(true)
+  })
   async function changeVersion() {
     imported.value = false
     if (!validVersion.value) results.value = undefined
     await loadResults(true)
   }
   async function applyFilters() {
+    commitFilters()
     await loadResults(true)
   }
   async function saveSelection(auto = false, exclude = false) {
@@ -479,10 +515,7 @@ export function useLipidPanel(
         revision,
         source: source.value,
         version: version.value,
-        filters: {
-          ...filters,
-          adducts: filters.adduct_mode === 'specified' ? filters.adducts : [],
-        },
+        filters: serializeFilters(appliedFilters),
         kind,
         sorting: sorting.value,
       }),
@@ -568,6 +601,8 @@ export function useLipidPanel(
     limit,
     options,
     filters,
+    appliedFilters,
+    serializeFilters,
     rulesTable,
     validVersion,
     viewIsotope,

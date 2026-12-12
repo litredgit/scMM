@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { formatTime } from '../help/time'
-import { computed, ref, watch } from 'vue'
+import { computed, onActivated, onDeactivated, onUnmounted, ref, watch } from 'vue'
 import { request } from '../api/client'
 import type { Directory, Root, FileEntry } from '../api/types'
 
@@ -26,9 +26,30 @@ const error = ref('')
 const page = ref(0)
 const selectedRoot = computed(() => props.roots.find((item) => item.label === root.value))
 let generation = 0
+let controller: AbortController | undefined
+let active = true
+let pending: { target: string; offset: number } | undefined
+function stop() {
+  active = false
+  generation++
+  controller?.abort()
+  controller = undefined
+  loading.value = false
+}
+onDeactivated(stop)
+onUnmounted(stop)
+onActivated(() => {
+  if (active) return
+  active = true
+  if (pending) void browse(pending.target, pending.offset)
+})
 async function browse(target = path.value, offset = 0) {
   if (!root.value) return
+  pending = { target, offset }
+  if (!active) return
   const ticket = ++generation
+  controller?.abort()
+  controller = new AbortController()
   loading.value = true
   error.value = ''
   try {
@@ -40,7 +61,9 @@ async function browse(target = path.value, offset = 0) {
       offset: String(offset),
       include_internal: String(includeInternal.value),
     })
-    const result = await request<Directory>(`/storage/entries?${query}`)
+    const result = await request<Directory>(`/storage/entries?${query}`, {
+      signal: controller.signal,
+    })
     if (ticket !== generation) return
     directory.value = result
     path.value = result.path
@@ -48,7 +71,11 @@ async function browse(target = path.value, offset = 0) {
   } catch (cause) {
     if (ticket === generation) error.value = cause instanceof Error ? cause.message : String(cause)
   } finally {
-    if (ticket === generation) loading.value = false
+    if (ticket === generation) {
+      pending = undefined
+      controller = undefined
+      loading.value = false
+    }
   }
 }
 function select(value: string) {

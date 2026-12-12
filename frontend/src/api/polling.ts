@@ -15,6 +15,7 @@ export function serialPolling(
   function refresh(): Promise<void> {
     if (!enabled) return Promise.resolve()
     clearTimeout(timer)
+    generation++
     if (pending) {
       rerun = true
       return pending

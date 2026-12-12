@@ -2,21 +2,24 @@
 import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import type { AnnotationSource } from '../../api/types'
-import AnnotationHeader from '../annotation/AnnotationHeader.vue'
-import { useAnnotationSource } from '../annotation/useAnnotationSource'
+import AnnotationHeader from './AnnotationHeader.vue'
+import { useAnnotationSource } from './useAnnotationSource'
 import { useReadScope } from '../../api/readScope'
 import { formatTime } from '../../help/time'
-import PlotView from '../../components/PlotView.vue'
 import DataTableView from '../../components/DataTable.vue'
+import AnnotationRulesPanel from './AnnotationRulesPanel.vue'
+import CandidateGroupTable from './CandidateGroupTable.vue'
+import IsotopeRelationTable from './IsotopeRelationTable.vue'
+import AnnotationExportBar from './AnnotationExportBar.vue'
 import LipidNetworkOptions from './LipidNetworkOptions.vue'
 import LipidNetworkPanel from './LipidNetworkPanel.vue'
-import AnnotationSpectrum from '../annotation/AnnotationSpectrum.vue'
-import ProfileReviewPanel from '../annotation/ProfileReviewPanel.vue'
-import PrmExport from '../annotation/PrmExport.vue'
-import type { ProfileCandidate } from '../annotation/profileReview'
-import { ms2Label, type CandidateGroup } from './lipids'
+import AnnotationSpectrum from './AnnotationSpectrum.vue'
+import ProfileReviewPanel from './ProfileReviewPanel.vue'
+import PrmExport from './PrmExport.vue'
+import type { ProfileCandidate } from './profileReview'
+import { ms2UiLabel, type CandidateGroup } from './lipids'
 import { useLipidPanel } from './useLipidPanel'
-const props = defineProps<{ source: AnnotationSource }>()
+const props = defineProps<{ source: AnnotationSource; refreshSignal?: number }>()
 const router = useRouter()
 const sourceId = computed(() => props.source.id)
 const sourceIdentity = computed(() => props.source.identity)
@@ -55,6 +58,8 @@ const {
   limit,
   options,
   filters,
+  appliedFilters,
+  serializeFilters,
   rulesTable,
   validVersion,
   viewIsotope,
@@ -80,6 +85,12 @@ const {
   candidateDescending,
   relationDescending,
 } = useLipidPanel(sourceId, sourceIdentity, () => groupingVersion.value)
+watch(
+  () => props.refreshSignal,
+  (next, prev) => {
+    if (next !== undefined && next !== prev) void loadResults(true)
+  },
+)
 const unsupportedDatabase = computed(() => {
   const sources = new Set([options.database, ...options.databases])
   return info.value?.database.presets?.find(
@@ -121,10 +132,14 @@ async function loadEvidence() {
   )
   if (value) evidenceLinks.value = value.links
 }
-watch(evidenceKey, () => {
-  evidenceLinks.value = []
-  void loadEvidence()
-})
+watch(
+  evidenceKey,
+  () => {
+    evidenceLinks.value = []
+    void loadEvidence()
+  },
+  { immediate: true },
+)
 const currentEvidence = computed(() =>
   evidenceLinks.value.filter(
     (row) =>
@@ -233,6 +248,7 @@ function choosePeak(id: string) {
     sourceIdentity: sourceIdentity.value,
     kind: 'feature',
     id,
+    featureId: id,
     version: version.value,
   })
   void selectFeature(id)
@@ -429,97 +445,33 @@ watch(
               >
             </div>
             <button
-              class="secondary save"
+              class="preview"
               @click="prepare"
               :disabled="options.database.startsWith('preset:')"
+              :title="options.database.startsWith('preset:') ? '内置预设数据库无需准备' : ''"
             >
               {{ info?.database.available ? '检查本地数据库' : '准备数据库（缺失时官方下载）' }}
             </button>
           </fieldset>
 
-          <fieldset :disabled="store.busy">
-            <legend>评分规则与预设</legend>
-            <details class="inline-explanation">
-              <summary>查看说明</summary>
-              <p>
-                先按绝对 ppm 的 0–2、&gt;2–5、&gt;5
-                三档排序，档内按类别分＋加合物分排序，同分并列。没有内置评分规则。
-              </p>
-            </details>
-            <div class="field-grid">
-              <label
-                ><FieldLabel
-                  name="导入规则"
-                  text="支持 JSON 和 CSV；只读取声明式分值，不执行代码。格式见参数文档。" /><input
-                  aria-label="导入脂质规则"
-                  type="file"
-                  accept=".json,.csv"
-                  @change="importFile"
-              /></label>
-              <label
-                ><FieldLabel name="规则预设" /><select
-                  aria-label="脂质规则预设"
-                  v-model="preset"
-                  @change="choosePreset"
-                >
-                  <option value="">选择已保存预设</option>
-                  <option v-for="(_, name) in info?.presets" :key="name" :value="name">
-                    {{ name }}
-                  </option>
-                </select></label
-              >
-              <label
-                ><FieldLabel name="预设名称" /><input
-                  aria-label="脂质预设名称"
-                  v-model="presetName"
-                  maxlength="200"
-              /></label>
-            </div>
-            <div class="actions">
-              <button class="secondary save" @click="template">下载空规则模板</button
-              ><button
-                v-if="auth.admin"
-                class="secondary save"
-                :disabled="!presetName.trim()"
-                @click="savePreset"
-              >
-                保存为规则预设</button
-              ><button class="primary" :disabled="!validVersion || !imported" @click="applyRules">
-                应用规则排序
-              </button>
-            </div>
-            <details class="lipid-rule-preview">
-              <summary>
-                查看规则（{{ rules.rules.length }} 项）{{ imported ? ' · 尚未应用' : '' }}
-              </summary>
-              <DataTableView :table="rulesTable" />
-              <div v-if="rules.rules.length > limit" class="actions">
-                <button
-                  :disabled="ruleOffset === 0"
-                  @click="ruleOffset = Math.max(0, ruleOffset - limit)"
-                >
-                  规则上一页
-                </button>
-                <span
-                  >第 {{ Math.floor(ruleOffset / limit) + 1 }} /
-                  {{ Math.ceil(rules.rules.length / limit) }} 页</span
-                >
-                <button
-                  :disabled="ruleOffset + limit >= rules.rules.length"
-                  @click="ruleOffset += limit"
-                >
-                  规则下一页
-                </button>
-              </div>
-              <details class="inline-explanation">
-                <summary>查看说明</summary>
-                <p>
-                  类别支持
-                  CATEGORY、MAIN_CLASS、SUB_CLASS、LIPID_CLASS；较具体规则覆盖同项的通用规则。
-                </p>
-              </details>
-            </details>
-          </fieldset>
+          <AnnotationRulesPanel
+            v-model:preset="preset"
+            v-model:preset-name="presetName"
+            v-model:rule-offset="ruleOffset"
+            :busy="store.busy"
+            :is-admin="auth.admin"
+            :info="info"
+            :rules="rules"
+            :imported="imported"
+            :limit="limit"
+            :rules-table="rulesTable"
+            :valid-version="validVersion"
+            @import-file="importFile"
+            @choose-preset="choosePreset"
+            @template="template"
+            @save-preset="savePreset"
+            @apply-rules="applyRules"
+          />
 
           <fieldset :disabled="store.busy">
             <legend>候选与强度证据</legend>
@@ -678,7 +630,7 @@ watch(
                 ppm
               </p>
               <p>
-                {{ ms2Label(group.ms2_status) }} ·
+                {{ ms2UiLabel(group.ms2_status) }} ·
                 {{ group.top_ranked ? '规则推荐' : '容差内候选' }}
               </p>
               <p v-if="group.rows[0]?.source_annotation_level">
@@ -750,7 +702,7 @@ watch(
                     <p class="muted">
                       {{ row.database_filename }} {{ row.database_record_id || row.database_id }} ·
                       {{ row.formula }} · {{ number(row.ppm_error) }} ppm ·
-                      {{ ms2Label(row.ms2_status) }}
+                      {{ ms2UiLabel(row.ms2_status) }}
                     </p>
                     <p v-if="row.source_annotation_level || row.source_row" class="muted">
                       {{ row.source_annotation_level }} · MSI {{ row.source_msi_level ?? '—' }}
@@ -838,9 +790,7 @@ watch(
               <button class="save" :disabled="store.busy" @click="saveSelection()">
                 保存人工指定
               </button>
-              <button class="secondary" :disabled="store.busy" @click="saveSelection(false, true)">
-                排除候选
-              </button>
+              <button :disabled="store.busy" @click="saveSelection(false, true)">排除候选</button>
               <button class="restore" :disabled="store.busy" @click="saveSelection(true)">
                 恢复规则推荐
               </button>
@@ -856,7 +806,7 @@ watch(
           class="candidate-card"
         >
           <strong>{{ row.display_name || row.name }}</strong>
-          <p>{{ row.database_filename }} · {{ row.adduct }} · {{ ms2Label(row.ms2_status) }}</p>
+          <p>{{ row.database_filename }} · {{ row.adduct }} · {{ ms2UiLabel(row.ms2_status) }}</p>
         </article>
         <article v-for="link in currentEvidence" :key="link.id" class="candidate-card">
           <strong
@@ -1024,332 +974,35 @@ watch(
         <p class="muted lipid-path">
           {{ results.database.filename }} · 强度来源 {{ results.intensity_layer || 'X' }}
         </p>
-        <div class="data-table candidate-table">
-          <table>
-            <thead>
-              <tr>
-                <th>特征 ID</th>
-                <th>实测 m/z</th>
-                <th>理论 m/z</th>
-                <th>总组成 / 物质名</th>
-                <th>当前数据库二级匹配</th>
-                <th>主类</th>
-                <th>数据库 ID</th>
-                <th>分子式</th>
-                <th>加合物</th>
-                <th>
-                  <FieldLabel
-                    name="ppm_error"
-                    text="带符号误差，正数表示实测偏高，负数表示偏低。"
-                  />
-                </th>
-                <th>ppm 档</th>
-                <th>网络支持</th>
-                <th>类别分</th>
-                <th>加合物分</th>
-                <th>规则分</th>
-                <th>排序证据</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="group in candidateGroups" :key="group.group_key">
-                <td>
-                  <button class="text-button" @click="selectFeature(group.feature_id)">
-                    {{ group.feature_id }}
-                  </button>
-                </td>
-                <td>{{ Number(group.query_mz).toFixed(4) }}</td>
-                <td>
-                  {{ Number(group.theoretical_mz).toFixed(4)
-                  }}<HelpTip :text="String(group.theoretical_mz)" label="完整理论质量" />
-                </td>
-                <td>
-                  <strong>{{ group.label }}</strong>
-                  <details v-if="group.member_count > 1" class="inline-members">
-                    <summary>含 {{ group.member_count }} 条链长/异构条目</summary>
-                    <ul>
-                      <li v-for="item in group.rows" :key="String(item.candidate_id)">
-                        {{ item.name }} ({{ item.database_record_id || item.database_id }})
-                      </li>
-                    </ul>
-                  </details>
-                </td>
-                <td>{{ ms2Label(group.ms2_status) }}</td>
-                <td>{{ group.MAIN_CLASS }}</td>
-                <td>
-                  {{
-                    group.member_count > 1
-                      ? `${group.rows[0]?.database_id ?? ''} 等 ${group.member_count} 项`
-                      : group.rows[0]?.database_id
-                  }}
-                </td>
-                <td>{{ group.formula }}</td>
-                <td>{{ group.adduct }}</td>
-                <td>{{ number(group.ppm_error) }}</td>
-                <td>{{ group.ppm_band }}</td>
-                <td
-                  :title="
-                    [
-                      '支持样本 ' +
-                        (Array.isArray(group.network_samples) && group.network_samples.length
-                          ? group.network_samples.join('、')
-                          : '无'),
-                      '关系 ' +
-                        (Array.isArray(group.network_relations) && group.network_relations.length
-                          ? group.network_relations
-                              .map((relation) =>
-                                relation === 'isotope'
-                                  ? '同位素'
-                                  : relation === 'adduct'
-                                    ? '加合物'
-                                    : relation,
-                              )
-                              .join('、')
-                          : '无'),
-                    ].join(' · ')
-                  "
-                >
-                  {{
-                    ['无可用支持', '单样本支持', '同条件重复支持'][
-                      Number(group.network_level ?? 0)
-                    ]
-                  }}{{ group.network_inconsistent ? ' · 重复不一致' : '' }}
-                </td>
-                <td>{{ group.class_score }}</td>
-                <td>{{ group.adduct_score }}</td>
-                <td>{{ group.scored ? group.rule_score : '未评分' }}</td>
-                <td>
-                  {{ group.top_ranked ? '首档并列推荐' : '完整候选'
-                  }}<HelpTip :text="String(group.score_evidence)" label="评分明细" />
-                </td>
-              </tr>
-            </tbody>
-          </table>
-          <p v-if="!candidateGroups.length" class="muted">没有符合筛选条件的候选。</p>
-        </div>
-        <div class="actions">
-          <button
-            class="secondary"
-            :disabled="store.busy || offset === 0"
-            @click="pageCandidates(-1)"
-          >
-            候选上一页</button
-          ><span
-            >{{ candidateGroups.length ? offset + 1 : 0 }}–{{ offset + candidateGroups.length }} /
-            {{ candidateGroupTotal }} 组</span
-          ><button
-            class="secondary"
-            :disabled="store.busy || offset + limit >= candidateGroupTotal"
-            @click="pageCandidates(1)"
-          >
-            候选下一页
-          </button>
-        </div>
+        <CandidateGroupTable
+          :busy="store.busy"
+          :candidate-groups="candidateGroups"
+          :candidate-group-total="candidateGroupTotal"
+          :offset="offset"
+          :limit="limit"
+          :number="number"
+          @select-feature="selectFeature"
+          @page="pageCandidates"
+        />
 
-        <details class="isotope-table">
-          <summary>完整天然同位素关系</summary>
-          <div class="field-grid table-sorting">
-            <label
-              >排序条件<select
-                v-model="relationSort"
-                aria-label="同位素关系排序条件"
-                :disabled="store.busy"
-              >
-                <option
-                  v-for="(title, key) in relationSortOptions"
-                  :key="key"
-                  :value="key"
-                  :disabled="key === 'intensity' && !info?.quantitation_available"
-                >
-                  {{ title }}
-                </option>
-              </select></label
-            >
-            <label
-              >排序方向<select
-                v-model="relationDescending"
-                aria-label="同位素关系排序方向"
-                :disabled="store.busy"
-              >
-                <option :value="false">升序</option>
-                <option :value="true">降序</option>
-              </select></label
-            >
-          </div>
-          <div class="data-table">
-            <table>
-              <thead>
-                <tr>
-                  <th>母峰 → 子峰</th>
-                  <th>母峰 m/z</th>
-                  <th>子峰实测 / 预测 m/z</th>
-                  <th>来源注释</th>
-                  <th>阶数</th>
-                  <th>样本</th>
-                  <th>ppm</th>
-                  <th>理论比例</th>
-                  <th>实测比例</th>
-                  <th>有效细胞</th>
-                  <th>自动命中</th>
-                  <th>人工状态</th>
-                  <th>核对</th>
-                </tr>
-              </thead>
-              <tbody>
-                <template
-                  v-for="group in results.isotope_groups?.rows ??
-                  results.isotopes.rows.map((row) => [row])"
-                  :key="String(group[0]?.relation_id)"
-                >
-                  <tr
-                    v-for="row in expandedIsotopes.includes(String(group[0]?.relation_id))
-                      ? group
-                      : group.slice(0, 1)"
-                    :key="String(row.relation_id)"
-                  >
-                    <td>
-                      {{ row.parent_feature_id }} → {{ row.isotope_feature_id
-                      }}<button
-                        class="preview"
-                        :disabled="store.busy"
-                        @click="viewIsotope(String(row.relation_id))"
-                      >
-                        查看截谱
-                      </button>
-                    </td>
-                    <td>{{ Number(row.parent_mz).toFixed(4) }}</td>
-                    <td>
-                      {{ Number(row.isotope_mz).toFixed(4) }} /
-                      {{ Number(row.predicted_mz).toFixed(4) }}
-                    </td>
-                    <td>
-                      {{ row.species || row.name }} {{ row.adduct }}
-                      <button
-                        v-if="row === group[0] && group.length > 1"
-                        class="text-button"
-                        :aria-expanded="expandedIsotopes.includes(String(row.relation_id))"
-                        @click="
-                          expandedIsotopes = expandedIsotopes.includes(String(row.relation_id))
-                            ? expandedIsotopes.filter((id) => id !== String(row.relation_id))
-                            : [...expandedIsotopes, String(row.relation_id)]
-                        "
-                      >
-                        {{ group.length }} 条来源
-                      </button>
-                      <small v-if="expandedIsotopes.includes(String(group[0]?.relation_id))"
-                        >{{ row.name }} · {{ row.database_id }}</small
-                      >
-                    </td>
-                    <td>M+{{ row.order }}</td>
-                    <td>{{ row.sample_name ?? row.sample }}</td>
-                    <td>{{ number(row.ppm_error) }}</td>
-                    <td>{{ number(row.theoretical_ratio) }}</td>
-                    <td>{{ number(row.observed_ratio) }}</td>
-                    <td>{{ row.valid_cells }}</td>
-                    <td>{{ row.matched ? '命中' : '未通过' }}</td>
-                    <td>
-                      {{
-                        !expandedIsotopes.includes(String(group[0]?.relation_id)) &&
-                        group.some((member) => member.review !== row.review)
-                          ? '状态不一致'
-                          : row.review === 'accepted'
-                            ? '接受'
-                            : row.review === 'rejected'
-                              ? '否定'
-                              : '待核对'
-                      }}
-                    </td>
-                    <td>
-                      <div class="lipid-review">
-                        <button
-                          class="secondary"
-                          :disabled="store.busy"
-                          @click="
-                            reviewRelation(
-                              expandedIsotopes.includes(String(group[0]?.relation_id)) ||
-                                group.length === 1
-                                ? row.relation_id
-                                : group.map((member) => member.relation_id),
-                              'accepted',
-                            )
-                          "
-                        >
-                          接受</button
-                        ><button
-                          class="secondary"
-                          :disabled="store.busy"
-                          @click="
-                            reviewRelation(
-                              expandedIsotopes.includes(String(group[0]?.relation_id)) ||
-                                group.length === 1
-                                ? row.relation_id
-                                : group.map((member) => member.relation_id),
-                              'rejected',
-                            )
-                          "
-                        >
-                          否定</button
-                        ><button
-                          class="secondary"
-                          :disabled="store.busy"
-                          @click="
-                            reviewRelation(
-                              expandedIsotopes.includes(String(group[0]?.relation_id)) ||
-                                group.length === 1
-                                ? row.relation_id
-                                : group.map((member) => member.relation_id),
-                              'pending',
-                            )
-                          "
-                        >
-                          待核对
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                </template>
-              </tbody>
-            </table>
-            <p v-if="isotopeError" role="alert">
-              {{ isotopeError }} <button class="preview" @click="retryIsotope">重试读取截谱</button>
-            </p>
-            <template v-if="isotopeFigure">
-              <p class="muted">红点＝当前实测子峰 · 紫色虚线＝理论同位素 · 边框＝审核状态</p>
-              <PlotView :figure="isotopeFigure" name="isotope-local-spectrum" />
-            </template>
-            <p
-              v-if="!(results.isotope_groups?.rows.length ?? results.isotopes.rows.length)"
-              class="muted"
-            >
-              暂无质量匹配的同位素关系。
-            </p>
-          </div>
-          <div class="actions">
-            <button
-              class="secondary"
-              :disabled="store.busy || relationOffset === 0"
-              @click="pageRelations(-1)"
-            >
-              关系上一页</button
-            ><span v-if="(results.isotope_groups?.rows.length ?? results.isotopes.rows.length) > 0">
-              {{ relationOffset + 1 }}–{{
-                relationOffset +
-                (results.isotope_groups?.rows.length ?? results.isotopes.rows.length)
-              }}
-              / {{ results.isotope_groups?.total ?? results.isotopes.total }} </span
-            ><span v-else>0 / {{ results.isotope_groups?.total ?? results.isotopes.total }}</span
-            ><button
-              class="secondary"
-              :disabled="
-                store.busy ||
-                relationOffset + limit >= (results.isotope_groups?.total ?? results.isotopes.total)
-              "
-              @click="pageRelations(1)"
-            >
-              关系下一页
-            </button>
-          </div>
-        </details>
+        <IsotopeRelationTable
+          v-model:relation-sort="relationSort"
+          v-model:relation-descending="relationDescending"
+          v-model:expanded-isotopes="expandedIsotopes"
+          :busy="store.busy"
+          :quantitation-available="info?.quantitation_available"
+          :results="results"
+          :relation-sort-options="relationSortOptions"
+          :relation-offset="relationOffset"
+          :limit="limit"
+          :isotope-error="isotopeError"
+          :isotope-figure="isotopeFigure"
+          :number="number"
+          @view-isotope="viewIsotope"
+          @retry-isotope="retryIsotope"
+          @review-relation="reviewRelation"
+          @page="pageRelations"
+        />
         <details v-if="results.diagnostics.length">
           <summary>
             无法计算分布的候选（{{ results.diagnostics.length }} 项，质量候选仍保留）
@@ -1381,40 +1034,18 @@ watch(
         v-if="showCharts"
         :source="source.id"
         :results="results"
-        :filters="{
-          ...filters,
-          adducts: filters.adduct_mode === 'specified' ? filters.adducts : [],
-        }"
+        :filters="serializeFilters(appliedFilters)"
         @select="selectFeature"
         @updated="loadResults()"
       />
     </details>
-    <section v-if="results" id="lipid-export" class="task-section">
-      <h3>下载注释与核对结果</h3>
-      <details class="inline-explanation">
-        <summary>查看说明</summary>
-        <p>CSV 使用当前筛选条件，包含全部细胞；不会只导出当前页或选中特征。</p>
-      </details>
-      <div class="lipid-downloads">
-        <button
-          class="save"
-          :disabled="store.busy || !validVersion || !source.quantitation_available"
-          @click="download('matrix')"
-        >
-          导出筛选矩阵 CSV</button
-        ><button
-          class="save"
-          :disabled="store.busy || !validVersion"
-          @click="download('candidates')"
-        >
-          导出候选明细 CSV</button
-        ><button class="save" :disabled="store.busy || !validVersion" @click="download('isotopes')">
-          导出完整同位素关系 CSV</button
-        ><button class="secondary save" :disabled="store.busy" @click="download('rules')">
-          导出版本规则 JSON
-        </button>
-      </div>
-    </section>
+    <AnnotationExportBar
+      v-if="results"
+      :busy="store.busy"
+      :valid-version="validVersion"
+      :quantitation-available="source.quantitation_available"
+      @download="download"
+    />
   </section>
 </template>
 
@@ -1499,8 +1130,6 @@ legend {
 .inline-members ul {
   margin: 3px 0 0;
   padding-left: 16px;
-  max-height: 120px;
-  overflow: auto;
 }
 .lipid-results {
   margin-top: 12px;

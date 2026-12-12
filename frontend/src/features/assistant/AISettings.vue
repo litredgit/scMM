@@ -109,7 +109,12 @@ async function testConnection() {
     <p v-if="notice" role="status">{{ notice }}</p>
     <div class="actions">
       <button class="save" :disabled="busy || !config?.available">保存 API 配置</button>
-      <button type="button" :disabled="busy || !config?.configured" @click="testConnection">
+      <button
+        class="preview"
+        type="button"
+        :disabled="busy || !config?.configured"
+        @click="testConnection"
+      >
         测试连接
       </button>
       <button type="button" :disabled="busy || !config?.configured" @click="remove" class="danger">

@@ -2,6 +2,7 @@
 import { computed, ref, shallowRef, watch } from 'vue'
 import type { Figure } from '../../api/types'
 import PlotView from '../../components/PlotView.vue'
+import { useReadScope } from '../../api/readScope'
 import { useWorkspace } from '../../stores/workspace'
 
 const props = defineProps<{ sample: string }>()
@@ -26,18 +27,23 @@ watch(
     figure.value = undefined
   },
 )
+const reads = useReadScope(() => [store.current?.workspace_id, store.project?.path, props.sample])
 async function draw() {
-  const sample = props.sample
-  const result = await store.inspect<{ value: Figure }>('/raw/lockmass-qc', {
-    sample_id: sample,
-    masses: masses.value,
-    search_ppm: search.value,
-    agreement_ppm: agreement.value,
-    min_hits: hits.value,
-    min_intensity: intensity.value,
-    rt_range: start.value !== '' && end.value !== '' ? [start.value, end.value] : null,
-  })
-  if (sample === props.sample && result) figure.value = result.value
+  const accept = reads.begin()
+  const result = await store.inspect<{ value: Figure }>(
+    '/raw/lockmass-qc',
+    {
+      sample_id: props.sample,
+      masses: masses.value,
+      search_ppm: search.value,
+      agreement_ppm: agreement.value,
+      min_hits: hits.value,
+      min_intensity: intensity.value,
+      rt_range: start.value !== '' && end.value !== '' ? [start.value, end.value] : null,
+    },
+    accept,
+  )
+  if (accept() && result) figure.value = result.value
 }
 </script>
 <template>
@@ -95,6 +101,15 @@ async function draw() {
         (start !== '' &&
           end !== '' &&
           (!Number.isFinite(start) || !Number.isFinite(end) || start >= end))
+      "
+      :title="
+        !masses.length
+          ? '请先输入至少一个锁离子 m/z'
+          : masses.length < hits
+            ? '锁离子数量少于最少一致离子数'
+            : store.busy
+              ? '当前有任务运行'
+              : '请检查容差与 RT 范围设置'
       "
       @click="draw"
     >

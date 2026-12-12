@@ -122,6 +122,22 @@ export function ms2Label(status: unknown): string {
   )
 }
 
+export function ms2UiLabel(status: unknown): string {
+  return (
+    (
+      {
+        not_supplied: 'MS2：未提供',
+        available: 'MS2：库中有参考谱',
+        matched: 'MS2：已匹配',
+        no_match: 'MS2：未匹配',
+        unavailable: 'MS2：库中无二级谱',
+        unknown: 'MS2：未知',
+        mixed: 'MS2：多候选混合（见明细）',
+      } as Record<string, string>
+    )[String(status)] ?? 'MS2：未知'
+  )
+}
+
 export interface AnnotationSpectrum {
   spectrum_kind: 'feature_sticks' | 'raw_profile' | 'measured_profile'
   intensity_label: string
